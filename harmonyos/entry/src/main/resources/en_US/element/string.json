@@ -1,0 +1,24 @@
+{
+    "string": [
+        {
+            "name": "module_desc",
+            "value": "module description"
+        },
+        {
+            "name": "QAbility_desc",
+            "value": "description"
+        },
+        {
+            "name": "QAbility_label",
+            "value": "Telegram"
+        },
+        {
+            "name": "qt_permission_reason_read_pasteboard",
+            "value": "Used to read clipboard contents."
+        },
+        {
+            "name": "qt_permission_reason_system_float_window",
+            "value": "Used to display windows on top of other applications."
+        }
+    ]
+}
