@@ -1,0 +1,22 @@
+diff --git a/src/corelib/Qt6HarmonyOSMacros.cmake b/src/corelib/Qt6HarmonyOSMacros.cmake
+index d24d6c5b5dc..d740417f13b 100644
+--- a/src/corelib/Qt6HarmonyOSMacros.cmake
++++ b/src/corelib/Qt6HarmonyOSMacros.cmake
+@@ -595,6 +595,17 @@ function(_qt_internal_harmonyos_add_hap_target target)
+
+     # Set default output directory
+     set(OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/harmonyos-build")
++    get_target_property(_output_dir ${target} QT_HARMONYOS_DEPLOYMENT_OUTPUT_DIR)
++    if(NOT _output_dir OR _output_dir STREQUAL "_output_dir-NOTFOUND")
++        if(DEFINED QT_HARMONYOS_DEPLOYMENT_OUTPUT_DIR)
++            set(_output_dir "${QT_HARMONYOS_DEPLOYMENT_OUTPUT_DIR}")
++        else()
++            set(_output_dir "")
++        endif()
++    endif()
++    if(_output_dir)
++        file(TO_CMAKE_PATH "${_output_dir}" OUTPUT_DIR)
++    endif()
+
+     # Check if the generator supports DEPFILE
+     _qt_internal_check_depfile_support(has_depfile_support)

@@ -1,0 +1,341 @@
+diff --git a/include/ada/url_pattern-inl.h b/include/ada/url_pattern-inl.h
+index 8ba8124..74b9735 100644
+--- a/include/ada/url_pattern-inl.h
++++ b/include/ada/url_pattern-inl.h
+@@ -156,7 +156,8 @@ url_pattern_component<regex_provider>::compile(
+
+   // Detect pattern type early to potentially skip expensive regex compilation
+   const auto has_regexp = [](const auto& part) { return part.is_regexp(); };
+-  const bool has_regexp_groups = std::ranges::any_of(*part_list, has_regexp);
++  const bool has_regexp_groups = std::any_of(
++      part_list->begin(), part_list->end(), has_regexp);
+
+   url_pattern_component_type component_type =
+       url_pattern_component_type::REGEXP;
+diff --git a/include/ada/url_pattern_helpers-inl.h b/include/ada/url_pattern_helpers-inl.h
+index 94a9e98..2b73d27 100644
+--- a/include/ada/url_pattern_helpers-inl.h
++++ b/include/ada/url_pattern_helpers-inl.h
+@@ -651,8 +651,8 @@ std::optional<errors> url_pattern_parser<F>::add_part(
+   }
+   // If the result of running is a duplicate name given parser and name is
+   // true, then throw a TypeError.
+-  if (std::ranges::any_of(
+-          parts, [&name](const auto& part) { return part.name == name; })) {
++  if (std::any_of(parts.begin(), parts.end(),
++          [&name](const auto& part) { return part.name == name; })) {
+     return errors::type_error;
+   }
+   // Let encoded prefix be the result of running parser's encoding callback
+diff --git a/include/ada/url_search_params-inl.h b/include/ada/url_search_params-inl.h
+index 0e16904..509780c 100644
+--- a/include/ada/url_search_params-inl.h
++++ b/include/ada/url_search_params-inl.h
+@@ -37,14 +37,14 @@ inline void url_search_params::initialize(std::string_view input) {
+
+     if (equal == std::string_view::npos) {
+       std::string name(current);
+-      std::ranges::replace(name, '+', ' ');
++      std::replace(name.begin(), name.end(), '+', ' ');
+       params.emplace_back(unicode::percent_decode(name, name.find('%')), "");
+     } else {
+       std::string name(current.substr(0, equal));
+       std::string value(current.substr(equal + 1));
+
+-      std::ranges::replace(name, '+', ' ');
+-      std::ranges::replace(value, '+', ' ');
++      std::replace(name.begin(), name.end(), '+', ' ');
++      std::replace(value.begin(), value.end(), '+', ' ');
+
+       params.emplace_back(unicode::percent_decode(name, name.find('%')),
+                           unicode::percent_decode(value, value.find('%')));
+@@ -76,8 +76,8 @@ inline size_t url_search_params::size() const noexcept { return params.size(); }
+
+ inline std::optional<std::string_view> url_search_params::get(
+     const std::string_view key) {
+-  auto entry = std::ranges::find_if(
+-      params, [&key](const auto &param) { return param.first == key; });
++  auto entry = std::find_if(params.begin(), params.end(),
++      [&key](const auto &param) { return param.first == key; });
+
+   if (entry == params.end()) {
+     return std::nullopt;
+@@ -100,16 +100,17 @@ inline std::vector<std::string> url_search_params::get_all(
+ }
+
+ inline bool url_search_params::has(const std::string_view key) noexcept {
+-  auto entry = std::ranges::find_if(
+-      params, [&key](const auto &param) { return param.first == key; });
++  auto entry = std::find_if(params.begin(), params.end(),
++      [&key](const auto &param) { return param.first == key; });
+   return entry != params.end();
+ }
+
+ inline bool url_search_params::has(std::string_view key,
+                                    std::string_view value) noexcept {
+-  auto entry = std::ranges::find_if(params, [&key, &value](const auto &param) {
+-    return param.first == key && param.second == value;
+-  });
++  auto entry = std::find_if(params.begin(), params.end(),
++      [&key, &value](const auto &param) {
++        return param.first == key && param.second == value;
++      });
+   return entry != params.end();
+ }
+
+@@ -121,8 +122,8 @@ inline std::string url_search_params::to_string() const {
+     auto value = ada::unicode::percent_encode(params[i].second, character_set);
+
+     // Performance optimization: Move this inside percent_encode.
+-    std::ranges::replace(key, ' ', '+');
+-    std::ranges::replace(value, ' ', '+');
++    std::replace(key.begin(), key.end(), ' ', '+');
++    std::replace(value.begin(), value.end(), ' ', '+');
+
+     if (i != 0) {
+       out += "&";
+@@ -138,7 +139,7 @@ inline void url_search_params::set(const std::string_view key,
+                                    const std::string_view value) {
+   const auto find = [&key](const auto &param) { return param.first == key; };
+
+-  auto it = std::ranges::find_if(params, find);
++  auto it = std::find_if(params.begin(), params.end(), find);
+
+   if (it == params.end()) {
+     params.emplace_back(key, value);
+@@ -164,8 +165,8 @@ inline void url_search_params::remove(const std::string_view key,
+ inline void url_search_params::sort() {
+   // Keys are expected to be valid UTF-8, but percent_decode can produce
+   // arbitrary byte sequences. Handle truncated/invalid sequences gracefully.
+-  std::ranges::stable_sort(params, [](const key_value_pair &lhs,
+-                                      const key_value_pair &rhs) {
++  std::stable_sort(params.begin(), params.end(), [](const key_value_pair &lhs,
++                                                    const key_value_pair &rhs) {
+     size_t i = 0, j = 0;
+     uint32_t low_surrogate1 = 0, low_surrogate2 = 0;
+     while ((i < lhs.first.size() || low_surrogate1 != 0) &&
+diff --git a/src/ada_idna.cpp b/src/ada_idna.cpp
+index ba65f92..088faac 100644
+--- a/src/ada_idna.cpp
++++ b/src/ada_idna.cpp
+@@ -9470,7 +9470,8 @@ inline bool is_forbidden_domain_code_point(const char c) noexcept {
+ }
+
+ bool contains_forbidden_domain_code_point(std::string_view view) {
+-  return std::ranges::any_of(view, is_forbidden_domain_code_point);
++  return std::any_of(
++      view.begin(), view.end(), is_forbidden_domain_code_point);
+ }
+
+ // We return "" on error.
+diff --git a/src/checkers.cpp b/src/checkers.cpp
+index 0a557ac..9a11b1f 100644
+--- a/src/checkers.cpp
++++ b/src/checkers.cpp
+@@ -39,7 +39,7 @@ ada_really_inline constexpr bool is_ipv4(std::string_view view) noexcept {
+   /** Optimization opportunity: we have basically identified the last number of
+      the ipv4 if we return true here. We might as well parse it and have at
+      least one number parsed when we get to parse_ipv4. */
+-  if (std::ranges::all_of(view, ada::checkers::is_digit)) {
++  if (std::all_of(view.begin(), view.end(), ada::checkers::is_digit)) {
+     return true;
+   }
+   // It could be hex (0x), but not if there is a single character.
+@@ -57,7 +57,8 @@ ada_really_inline constexpr bool is_ipv4(std::string_view view) noexcept {
+   // We have 0x followed by some characters, we need to check that they are
+   // hexadecimals.
+   view.remove_prefix(2);
+-  return std::ranges::all_of(view, ada::unicode::is_lowercase_hex);
++  return std::all_of(
++      view.begin(), view.end(), ada::unicode::is_lowercase_hex);
+ }
+
+ // for use with path_signature, we include all characters that need percent
+diff --git a/src/unicode.cpp b/src/unicode.cpp
+index 138ff10..2acba6b 100644
+--- a/src/unicode.cpp
++++ b/src/unicode.cpp
+@@ -64,7 +64,8 @@ ada_really_inline bool has_tabs_or_newline(
+     std::string_view user_input) noexcept {
+   // first check for short strings in which case we do it naively.
+   if (user_input.size() < 16) {  // slow path
+-    return std::ranges::any_of(user_input, is_tabs_or_newline);
++    return std::any_of(user_input.begin(), user_input.end(),
++                       is_tabs_or_newline);
+   }
+   // fast path for long strings (expected to be common)
+   // Using SSSE3's _mm_shuffle_epi8 for table lookup (same approach as NEON)
+@@ -96,7 +97,8 @@ ada_really_inline bool has_tabs_or_newline(
+     std::string_view user_input) noexcept {
+   // first check for short strings in which case we do it naively.
+   if (user_input.size() < 16) {  // slow path
+-    return std::ranges::any_of(user_input, is_tabs_or_newline);
++    return std::any_of(user_input.begin(), user_input.end(),
++                       is_tabs_or_newline);
+   }
+   // fast path for long strings (expected to be common)
+   size_t i = 0;
+@@ -134,7 +136,8 @@ ada_really_inline bool has_tabs_or_newline(
+     std::string_view user_input) noexcept {
+   // first check for short strings in which case we do it naively.
+   if (user_input.size() < 16) {  // slow path
+-    return std::ranges::any_of(user_input, is_tabs_or_newline);
++    return std::any_of(user_input.begin(), user_input.end(),
++                       is_tabs_or_newline);
+   }
+   // fast path for long strings (expected to be common)
+   size_t i = 0;
+@@ -165,7 +168,8 @@ ada_really_inline bool has_tabs_or_newline(
+     std::string_view user_input) noexcept {
+   // first check for short strings in which case we do it naively.
+   if (user_input.size() < 16) {  // slow path
+-    return std::ranges::any_of(user_input, is_tabs_or_newline);
++    return std::any_of(user_input.begin(), user_input.end(),
++                       is_tabs_or_newline);
+   }
+   // fast path for long strings (expected to be common)
+   size_t i = 0;
+@@ -484,9 +488,10 @@ std::string percent_decode(const std::string_view input, size_t first_percent) {
+
+ std::string percent_encode(const std::string_view input,
+                            const uint8_t character_set[]) {
+-  auto pointer = std::ranges::find_if(input, [character_set](const char c) {
+-    return character_sets::bit_at(character_set, c);
+-  });
++  auto pointer = std::find_if(input.begin(), input.end(),
++                              [character_set](const char c) {
++                                return character_sets::bit_at(character_set, c);
++                              });
+   // Optimization: Don't iterate if percent encode is not required
+   if (pointer == input.end()) {
+     return std::string(input);
+@@ -513,9 +518,10 @@ bool percent_encode(const std::string_view input, const uint8_t character_set[],
+                     std::string& out) {
+   ada_log("percent_encode ", input, " to output string while ",
+           append ? "appending" : "overwriting");
+-  auto pointer = std::ranges::find_if(input, [character_set](const char c) {
+-    return character_sets::bit_at(character_set, c);
+-  });
++  auto pointer = std::find_if(input.begin(), input.end(),
++                              [character_set](const char c) {
++                                return character_sets::bit_at(character_set, c);
++                              });
+   ada_log("percent_encode done checking, moved to ",
+           std::distance(input.begin(), pointer));
+
+diff --git a/src/url.cpp b/src/url.cpp
+index df5d516..5814182 100644
+--- a/src/url.cpp
++++ b/src/url.cpp
+@@ -13,7 +13,9 @@ namespace ada {
+
+ bool url::parse_opaque_host(std::string_view input) {
+   ada_log("parse_opaque_host ", input, " [", input.size(), " bytes]");
+-  if (std::ranges::any_of(input, ada::unicode::is_forbidden_host_code_point)) {
++  if (std::any_of(
++          input.begin(), input.end(),
++          ada::unicode::is_forbidden_host_code_point)) {
+     return is_valid = false;
+   }
+
+@@ -845,8 +847,8 @@ bool url::set_port(const std::string_view input) {
+   }
+
+   // Find the first non-digit character to determine the length of digits
+-  auto first_non_digit =
+-      std::ranges::find_if_not(trimmed, ada::unicode::is_ascii_digit);
++  auto first_non_digit = std::find_if_not(
++      trimmed.begin(), trimmed.end(), ada::unicode::is_ascii_digit);
+   std::string_view digits_to_parse =
+       std::string_view(trimmed.data(), first_non_digit - trimmed.begin());
+
+@@ -917,7 +919,7 @@ bool url::set_protocol(const std::string_view input) {
+   view.append(":");
+
+   std::string::iterator pointer =
+-      std::ranges::find_if_not(view, unicode::is_alnum_plus);
++      std::find_if_not(view.begin(), view.end(), unicode::is_alnum_plus);
+
+   if (pointer != view.end() && *pointer == ':') {
+     return parse_scheme<true>(
+diff --git a/src/url_aggregator.cpp b/src/url_aggregator.cpp
+index b29e1c7..c1bef20 100644
+--- a/src/url_aggregator.cpp
++++ b/src/url_aggregator.cpp
+@@ -225,7 +225,7 @@ bool url_aggregator::set_protocol(const std::string_view input) {
+   view.append(":");
+
+   std::string::iterator pointer =
+-      std::ranges::find_if_not(view, unicode::is_alnum_plus);
++      std::find_if_not(view.begin(), view.end(), unicode::is_alnum_plus);
+
+   if (pointer != view.end() && *pointer == ':') {
+     return parse_scheme_with_colon<true>(
+@@ -300,8 +300,8 @@ bool url_aggregator::set_port(const std::string_view input) {
+   }
+
+   // Find the first non-digit character to determine the length of digits
+-  auto first_non_digit =
+-      std::ranges::find_if_not(trimmed, ada::unicode::is_ascii_digit);
++  auto first_non_digit = std::find_if_not(
++      trimmed.begin(), trimmed.end(), ada::unicode::is_ascii_digit);
+   std::string_view digits_to_parse =
+       std::string_view(trimmed.data(), first_non_digit - trimmed.begin());
+
+@@ -526,8 +526,9 @@ ada_really_inline bool url_aggregator::parse_host(std::string_view input) {
+   ada_log("parse_host to_ascii succeeded ", *host, " [", host->size(),
+           " bytes]");
+
+-  if (std::ranges::any_of(host.value(),
+-                          ada::unicode::is_forbidden_domain_code_point)) {
++  if (std::any_of(
++          host->begin(), host->end(),
++          ada::unicode::is_forbidden_domain_code_point)) {
+     return is_valid = false;
+   }
+
+@@ -1251,7 +1252,9 @@ bool url_aggregator::parse_opaque_host(std::string_view input) {
+   ada_log("parse_opaque_host ", input, " [", input.size(), " bytes]");
+   ADA_ASSERT_TRUE(validate());
+   ADA_ASSERT_TRUE(!helpers::overlaps(input, buffer));
+-  if (std::ranges::any_of(input, ada::unicode::is_forbidden_host_code_point)) {
++  if (std::any_of(
++          input.begin(), input.end(),
++          ada::unicode::is_forbidden_host_code_point)) {
+     return is_valid = false;
+   }
+
+diff --git a/src/url_pattern_helpers.cpp b/src/url_pattern_helpers.cpp
+index 7f57924..53830df 100644
+--- a/src/url_pattern_helpers.cpp
++++ b/src/url_pattern_helpers.cpp
+@@ -345,7 +345,7 @@ tl::expected<std::string, errors> canonicalize_ipv6_hostname(
+     std::string_view input) {
+   ada_log("canonicalize_ipv6_hostname input=", input);
+   // TODO: Optimization opportunity: Use lookup table to speed up checking
+-  if (std::ranges::any_of(input, [](char c) {
++  if (std::any_of(input.begin(), input.end(), [](char c) {
+         return c != '[' && c != ']' && c != ':' &&
+                !unicode::is_ascii_hex_digit(c);
+       })) {
+@@ -379,8 +379,8 @@ tl::expected<std::string, errors> canonicalize_port(
+   }
+
+   // Find the first non-digit character
+-  auto first_non_digit =
+-      std::ranges::find_if_not(trimmed, unicode::is_ascii_digit);
++  auto first_non_digit = std::find_if_not(
++      trimmed.begin(), trimmed.end(), unicode::is_ascii_digit);
+   std::string_view digits_to_parse =
+       std::string_view(trimmed.data(), first_non_digit - trimmed.begin());
+
+@@ -433,8 +433,8 @@ tl::expected<std::string, errors> canonicalize_port_with_protocol(
+   }
+
+   // Find the first non-digit character
+-  auto first_non_digit =
+-      std::ranges::find_if_not(trimmed, unicode::is_ascii_digit);
++  auto first_non_digit = std::find_if_not(
++      trimmed.begin(), trimmed.end(), unicode::is_ascii_digit);
+   std::string_view digits_to_parse =
+       std::string_view(trimmed.data(), first_non_digit - trimmed.begin());

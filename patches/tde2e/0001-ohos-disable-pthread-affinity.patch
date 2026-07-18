@@ -1,0 +1,12 @@
+diff --git a/tdutils/td/utils/port/detail/ThreadPthread.h b/tdutils/td/utils/port/detail/ThreadPthread.h
+index cbcfce8..ab1a112 100644
+--- a/tdutils/td/utils/port/detail/ThreadPthread.h
++++ b/tdutils/td/utils/port/detail/ThreadPthread.h
+@@ -28,7 +28,7 @@
+ #endif
+ #include <sys/types.h>
+
+-#if TD_LINUX || TD_FREEBSD || TD_NETBSD
++#if (TD_LINUX && !defined(__OHOS__)) || TD_FREEBSD || TD_NETBSD
+ #define TD_HAVE_THREAD_AFFINITY 1
+ #endif

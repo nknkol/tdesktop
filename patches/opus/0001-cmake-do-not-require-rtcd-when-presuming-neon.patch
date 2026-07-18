@@ -1,0 +1,13 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 2d586d6..d74a7fd 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -550,7 +550,7 @@ if(OPUS_CPU_ARM)
+         target_compile_definitions(opus PRIVATE OPUS_HAVE_RTCD)
+         add_sources_group(opus celt ${celt_sources_arm_rtcd})
+         add_sources_group(opus silk ${silk_sources_arm_rtcd})
+-      else()
++      elseif(NOT OPUS_PRESUME_NEON)
+         message(ERROR "Runtime cpu capability detection needed for MAY_HAVE_NEON")
+       endif()
+       # Do runtime check for NEON

@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
+BUILD_ROOT="${BUILD_ROOT:-"$ROOT_DIR/.build"}"
+HOST_TOOLS_ROOT="${HOST_TOOLS_ROOT:-"$BUILD_ROOT/build-host-tools/install"}"
+BUILD_DIR="${BUILD_DIR:-"$BUILD_ROOT/build-tdesktop-ohos"}"
+QT_DIR="${QT_DIR:-"$BUILD_ROOT/build-qt-ohos"}"
+QT_HOST_DIR="${QT_HOST_DIR:-"$BUILD_ROOT/build-qt-host"}"
+DEPS_DIR="${DEPS_DIR:-"$BUILD_ROOT/build-deps-ohos/install"}"
+RUNTIME_DEPS_DIR="${RUNTIME_DEPS_DIR:-"$BUILD_ROOT/build-runtime-ohos/install"}"
+HARMONYOS_PACKAGE_DIR="${HARMONYOS_PACKAGE_DIR:-"$ROOT_DIR/harmonyos"}"
+HARMONYOS_BUILD_DIR="${HARMONYOS_BUILD_DIR:-"$BUILD_ROOT/harmonyos-generated"}"
+OHOS_SDK_ROOT="${OHOS_SDK_ROOT:-"/storage/Users/currentUser/.harmonybrew/opt/ohos-sdk"}"
+OHOS_ARCH="${OHOS_ARCH:-arm64-v8a}"
+BUILD_TYPE="${BUILD_TYPE:-Debug}"
+BUILD_JOBS="${BUILD_JOBS:-$(nproc 2>/dev/null || echo 4)}"
+CLEAN="${CLEAN:-0}"
+CONFIGURE_ONLY="${CONFIGURE_ONLY:-0}"
+BUILD_TARGET="${BUILD_TARGET:-Telegram}"
+export PATH="$HOST_TOOLS_ROOT/bin:$PATH"
+
+log() { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
+die() { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
+
+require_file() {
+	if [[ ! -f "$1" ]]; then
+		die "missing file: $1"
+	fi
+}
+
+require_dir() {
+	if [[ ! -d "$1" ]]; then
+		die "missing directory: $1"
+	fi
+}
+
+configure_telegram() {
+	require_file "$QT_DIR/bin/qt-cmake"
+	require_dir "$QT_HOST_DIR"
+	require_dir "$DEPS_DIR"
+	require_dir "$RUNTIME_DEPS_DIR"
+	require_dir "$HARMONYOS_PACKAGE_DIR"
+	if [[ "$CLEAN" == 1 ]]; then
+		rm -rf "$BUILD_DIR"
+	fi
+	export OHOS_SDK_ROOT
+	export PKG_CONFIG_PATH="$DEPS_DIR/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+	"$QT_DIR/bin/qt-cmake" -S "$ROOT_DIR" -B "$BUILD_DIR" -G Ninja \
+		-DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
+		-DOHOS_SDK_ROOT="$OHOS_SDK_ROOT" \
+		-DOHOS_ARCH="$OHOS_ARCH" \
+		-DQT_HOST_PATH="$QT_HOST_DIR" \
+		-DQT_DIR="$QT_DIR/lib/cmake/Qt6" \
+		-DCMAKE_PREFIX_PATH="$DEPS_DIR;$QT_DIR" \
+		-DDESKTOP_APP_OHOS_RUNTIME_LIB_DIR="$RUNTIME_DEPS_DIR/lib" \
+		-DDESKTOP_APP_OHOS_PACKAGE_SOURCE_DIR="$HARMONYOS_PACKAGE_DIR" \
+		-DDESKTOP_APP_OHOS_DEPLOYMENT_OUTPUT_DIR="$HARMONYOS_BUILD_DIR" \
+		-DQT_HARMONYOS_DEPLOYMENT_OUTPUT_DIR="$HARMONYOS_BUILD_DIR" \
+		-DDESKTOP_APP_SPECIAL_TARGET=ohos \
+		-DDESKTOP_APP_OHOS=ON \
+		-DDESKTOP_APP_DISABLE_AUTOUPDATE=ON \
+		-DDESKTOP_APP_DISABLE_CRASH_REPORTS=ON \
+		-DDESKTOP_APP_DISABLE_LINUX_DESKTOP_INTEGRATION=ON \
+		-DDESKTOP_APP_DISABLE_X11_INTEGRATION=ON \
+		-DDESKTOP_APP_USE_HUNSPELL_ONLY=ON \
+		-DDESKTOP_APP_USE_PACKAGED=OFF \
+		-DTDESKTOP_API_TEST=ON \
+		"$@"
+}
+
+build_telegram() {
+	cmake --build "$BUILD_DIR" --target "$BUILD_TARGET" --parallel "$BUILD_JOBS"
+}
+
+verify_telegram() {
+	require_file "$BUILD_DIR/Telegram/libTelegram.so"
+}
+
+main() {
+	log "configure Telegram Desktop for OHOS"
+	configure_telegram "$@"
+	if [[ "$CONFIGURE_ONLY" != 1 ]]; then
+		log "build target $BUILD_TARGET"
+		build_telegram
+		verify_telegram
+	fi
+	log "Telegram OHOS build ready in $BUILD_DIR"
+}
+
+main "$@"

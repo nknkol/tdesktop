@@ -71,3 +71,22 @@ settings.local.json
 
 # Generated changelog page (built by CI, deployed to GitHub Pages)
 /docs/changelog/
+
+# HarmonyOS local build artifacts
+/.build/
+/harmonyos-build/
+/third_party/qt/
+/harmonyos/.hvigor/
+/harmonyos/**/build/
+/harmonyos/**/oh_modules/
+/harmonyos/entry/libs/
+/build-deps-ohos/build/
+/build-deps-ohos/install/
+/build-node-addon-api/
+/build-qt-*/
+/build-qtimageformats-ohos/
+/build-qtsvg-ohos*/
+/build-qtshadertools-*/
+/build-sign-test/
+/build-tdesktop-ohos*/
+/ohos-qt-demo/build-ohos/
