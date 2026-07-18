@@ -166,10 +166,12 @@ void WebLoadManager::handleNetworkErrors() {
 		_network.get(),
 		&QNetworkAccessManager::authenticationRequired,
 		fail);
+#if QT_CONFIG(ssl)
 	QObject::connect(
 		_network.get(),
 		&QNetworkAccessManager::sslErrors,
 		fail);
+#endif // QT_CONFIG(ssl)
 }
 
 WebLoadManager::~WebLoadManager() {

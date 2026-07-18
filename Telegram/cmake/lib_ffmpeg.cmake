@@ -29,6 +29,6 @@ PUBLIC
     desktop-app::external_ffmpeg
 )
 
-if (DESKTOP_APP_SPECIAL_TARGET)
+if (DESKTOP_APP_SPECIAL_TARGET AND NOT DESKTOP_APP_OHOS)
     target_compile_definitions(lib_ffmpeg PRIVATE LIB_FFMPEG_USE_QT_PRIVATE_API)
 endif()

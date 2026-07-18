@@ -4,7 +4,11 @@
 # For license and copyright information please follow this link:
 # https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
-add_executable(Telegram WIN32 MACOSX_BUNDLE)
+if (DESKTOP_APP_OHOS)
+    qt_add_executable(Telegram)
+else()
+    add_executable(Telegram WIN32 MACOSX_BUNDLE)
+endif()
 init_non_host_target(Telegram)
 
 add_subdirectory(lib_rpl)
@@ -1554,6 +1558,22 @@ PRIVATE
     platform/linux/tray_linux.cpp
     platform/linux/tray_linux.h
     platform/linux/webauthn_linux.cpp
+    platform/ohos/file_utilities_ohos.h
+    platform/ohos/integration_ohos.cpp
+    platform/ohos/integration_ohos.h
+    platform/ohos/launcher_ohos.cpp
+    platform/ohos/launcher_ohos.h
+    platform/ohos/main_window_ohos.cpp
+    platform/ohos/main_window_ohos.h
+    platform/ohos/notifications_manager_ohos.cpp
+    platform/ohos/notifications_manager_ohos.h
+    platform/ohos/overlay_widget_ohos.h
+    platform/ohos/specific_ohos.cpp
+    platform/ohos/specific_ohos.h
+    platform/ohos/text_recognition_ohos.h
+    platform/ohos/translate_provider_ohos.h
+    platform/ohos/tray_ohos.cpp
+    platform/ohos/tray_ohos.h
     platform/mac/file_utilities_mac.mm
     platform/mac/file_utilities_mac.h
     platform/mac/global_menu_mac.h
@@ -1992,6 +2012,27 @@ if (NOT build_winstore)
     )
 endif()
 
+if (DESKTOP_APP_OHOS)
+    remove_target_sources(Telegram ${src_loc}
+        platform/linux/file_utilities_linux.cpp
+        platform/linux/file_utilities_linux.h
+        platform/linux/launcher_linux.cpp
+        platform/linux/launcher_linux.h
+        platform/linux/integration_linux.cpp
+        platform/linux/integration_linux.h
+        platform/linux/main_window_linux.cpp
+        platform/linux/main_window_linux.h
+        platform/linux/notifications_manager_linux.cpp
+        platform/linux/notifications_manager_linux.h
+        platform/linux/specific_linux.cpp
+        platform/linux/specific_linux.h
+        platform/linux/translate_provider_linux.cpp
+        platform/linux/translate_provider_linux.h
+        platform/linux/tray_linux.cpp
+        platform/linux/tray_linux.h
+    )
+endif()
+
 if (DESKTOP_APP_USE_PACKAGED)
     remove_target_sources(Telegram ${src_loc}
         platform/mac/mac_iconv_helper.c
@@ -2130,7 +2171,7 @@ elseif (APPLE)
             COMMAND cp ${CRASHPAD_HANDLER} $<TARGET_FILE_DIR:Telegram>/../Helpers/
         )
     endif()
-else()
+elseif (NOT DESKTOP_APP_OHOS)
     nice_target_sources(Telegram ${res_loc}
     PRIVATE
         qrc/telegram/bot_webview_shell.qrc
@@ -2147,6 +2188,53 @@ else()
             desktop-app::external_xcb
         )
     endif()
+endif()
+
+if (DESKTOP_APP_OHOS)
+    set(DESKTOP_APP_OHOS_RUNTIME_LIB_DIR
+        "${CMAKE_SOURCE_DIR}/.build/build-runtime-ohos/install/lib"
+        CACHE PATH "HarmonyOS source-built runtime library directory")
+    set(DESKTOP_APP_OHOS_PACKAGE_SOURCE_DIR
+        "${CMAKE_SOURCE_DIR}/harmonyos"
+        CACHE PATH "HarmonyOS package source template directory")
+    set(DESKTOP_APP_OHOS_DEPLOYMENT_OUTPUT_DIR
+        "${CMAKE_SOURCE_DIR}/.build/harmonyos-generated"
+        CACHE PATH "HarmonyOS generated package output directory")
+    set(ohos_runtime_libs
+        "${DESKTOP_APP_OHOS_RUNTIME_LIB_DIR}/libfontconfig.so.1"
+        "${DESKTOP_APP_OHOS_RUNTIME_LIB_DIR}/libfreetype.so.6"
+        "${DESKTOP_APP_OHOS_RUNTIME_LIB_DIR}/libexpat.so.1"
+        "${DESKTOP_APP_OHOS_RUNTIME_LIB_DIR}/libbz2.so.1.0"
+        "${DESKTOP_APP_OHOS_RUNTIME_LIB_DIR}/libpng16.so.16"
+        "${DESKTOP_APP_OHOS_RUNTIME_LIB_DIR}/libz.so.1")
+    if (EXISTS "${DESKTOP_APP_OHOS_RUNTIME_LIB_DIR}/libintl.so.8")
+        list(APPEND ohos_runtime_libs
+            "${DESKTOP_APP_OHOS_RUNTIME_LIB_DIR}/libintl.so.8")
+    endif()
+
+    set_target_properties(Telegram PROPERTIES
+        QT_HARMONYOS_APP_BUNDLE_NAME "org.telegram.desktop"
+        QT_HARMONYOS_APP_NAME "Telegram"
+        QT_HARMONYOS_TARGET_ARCHS "arm64-v8a"
+        QT_HARMONYOS_PACKAGE_SOURCE_DIR "${DESKTOP_APP_OHOS_PACKAGE_SOURCE_DIR}"
+        QT_HARMONYOS_DEPLOYMENT_OUTPUT_DIR "${DESKTOP_APP_OHOS_DEPLOYMENT_OUTPUT_DIR}"
+        QT_HARMONYOS_EXTRA_LIBS "${ohos_runtime_libs}"
+    )
+
+    qt_set_harmonyos_app_metadata(Telegram
+        LABEL "Telegram"
+        VERSION_CODE 1
+        VERSION_NAME "${desktop_app_version_cmake}"
+        COMPATIBLE_SDK_VERSION "6.0.2(22)"
+        TARGET_SDK_VERSION "6.0.2(22)"
+        COMPILE_SDK_VERSION "6.0.2(22)"
+    )
+
+    qt_set_harmonyos_module_metadata(Telegram
+        DESCRIPTION "Telegram Desktop"
+        DEVICE_TYPES phone tablet 2in1
+        ORIENTATION auto_rotation
+    )
 endif()
 
 if (build_macstore)

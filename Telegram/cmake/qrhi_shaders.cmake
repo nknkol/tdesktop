@@ -20,7 +20,9 @@ find_program(QSB_EXECUTABLE qsb
         "${QT_DIR}/../../../opt/qtshadertools/bin"
     PATHS ENV PATH)
 
-if (NOT QSB_EXECUTABLE)
+if (NOT QSB_EXECUTABLE AND DESKTOP_APP_OHOS)
+    return()
+elseif (NOT QSB_EXECUTABLE)
     message(FATAL_ERROR
         "QSB (Qt Shader Baker) was not found, but ${CMAKE_CURRENT_SOURCE_DIR}/shaders "
         "is present and must be compiled. Install Qt's shader tools or extend "

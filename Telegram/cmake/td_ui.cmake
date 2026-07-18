@@ -260,6 +260,9 @@ PRIVATE
     platform/linux/current_geo_location_linux.cpp
     platform/linux/current_geo_location_linux.h
     platform/linux/text_recognition_linux.h
+    platform/ohos/current_geo_location_ohos.cpp
+    platform/ohos/current_geo_location_ohos.h
+    platform/ohos/text_recognition_ohos.h
     platform/mac/file_bookmark_mac.h
     platform/mac/file_bookmark_mac.mm
     platform/mac/current_geo_location_mac.h
@@ -612,6 +615,14 @@ PRIVATE
 
     ui/ui_pch.h
 )
+
+if (DESKTOP_APP_OHOS)
+    remove_target_sources(td_ui ${src_loc}
+        platform/linux/current_geo_location_linux.cpp
+        platform/linux/current_geo_location_linux.h
+        platform/linux/text_recognition_linux.h
+    )
+endif()
 
 nice_target_sources(td_ui ${res_loc}
 PRIVATE
