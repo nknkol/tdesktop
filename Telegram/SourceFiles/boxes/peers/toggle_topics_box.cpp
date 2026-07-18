@@ -66,7 +66,7 @@ LayoutButton::LayoutButton(
 			_activeAnimation.value(_active ? 1. : 0.));
 	};
 	const auto iconSize = st::topicsLayoutButtonIconSize;
-	auto [iconWidget, iconAnimate] = Settings::CreateLottieIcon(
+	auto lottieIcon = Settings::CreateLottieIcon(
 		this,
 		{
 			.name = (type == LayoutType::Tabs
@@ -78,7 +78,8 @@ LayoutButton::LayoutButton(
 		},
 		st::topicsLayoutButtonIconPadding,
 		iconColorOverride);
-	const auto icon = iconWidget.release();
+	const auto icon = lottieIcon.widget.release();
+	auto iconAnimate = std::move(lottieIcon.animate);
 	setClickedCallback([=] {
 		group->setValue(type);
 		iconAnimate(anim::repeat::once);

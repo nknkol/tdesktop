@@ -1774,7 +1774,9 @@ object_ptr<Ui::RpWidget> GiftsAutoSavePrivacyController::setupBelowWidget(
 		{ Type::FromChannels, tr::lng_edit_privacy_gifts_channels() },
 		{ Type::Premium, tr::lng_edit_privacy_gifts_premium() },
 	};
-	for (const auto &[type, title] : types) {
+	for (const auto &entry : types) {
+		const auto type = entry.first;
+		const auto &title = entry.second;
 		const auto button = content->add(object_ptr<Ui::SettingsButton>(
 			content,
 			rpl::duplicate(title),

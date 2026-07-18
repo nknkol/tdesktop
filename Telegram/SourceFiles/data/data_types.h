@@ -154,11 +154,27 @@ struct EmojiStatusId {
 	}
 
 	friend inline auto operator<=>(
-		const EmojiStatusId &,
-		const EmojiStatusId &) = default;
+			const EmojiStatusId &a,
+			const EmojiStatusId &b) {
+		if (const auto result = (a.documentId <=> b.documentId);
+				result != 0) {
+			return result;
+		}
+		const auto left = a.collectible.get();
+		const auto right = b.collectible.get();
+		if (left == right) {
+			return std::strong_ordering::equal;
+		}
+		return std::less<>{}(left, right)
+			? std::strong_ordering::less
+			: std::strong_ordering::greater;
+	}
 	friend inline bool operator==(
-		const EmojiStatusId &,
-		const EmojiStatusId &) = default;
+			const EmojiStatusId &a,
+			const EmojiStatusId &b) {
+		return (a.documentId == b.documentId)
+			&& (a.collectible == b.collectible);
+	}
 };
 
 constexpr auto CancelledWebPageId = WebPageId(0xFFFFFFFFFFFFFFFFULL);

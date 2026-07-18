@@ -64,8 +64,24 @@ struct ReplyAreaData {
 	StoryId id = 0;
 	std::shared_ptr<Data::GroupCall> videoStream;
 
-	friend inline auto operator<=>(ReplyAreaData, ReplyAreaData) = default;
-	friend inline bool operator==(ReplyAreaData, ReplyAreaData) = default;
+	friend inline auto operator<=>(
+			const ReplyAreaData &a,
+			const ReplyAreaData &b) {
+		if (const auto result = a.peer <=> b.peer; result != 0) {
+			return result;
+		} else if (const auto result = a.id <=> b.id; result != 0) {
+			return result;
+		}
+		return a.videoStream.get() <=> b.videoStream.get();
+	}
+
+	friend inline bool operator==(
+			const ReplyAreaData &a,
+			const ReplyAreaData &b) {
+		return (a.peer == b.peer)
+			&& (a.id == b.id)
+			&& (a.videoStream == b.videoStream);
+	}
 };
 
 enum class ReplyAreaType {

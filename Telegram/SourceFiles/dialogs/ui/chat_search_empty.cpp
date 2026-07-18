@@ -41,14 +41,15 @@ void SearchEmpty::setup(Icon icon, rpl::producer<TextWithEntities> text) {
 		}
 		Unexpected("Icon in SearchEmpty::setup.");
 	}();
-	const auto [widget, animate] = Settings::CreateLottieIcon(
+	auto lottieIcon = Settings::CreateLottieIcon(
 		this,
 		{
 			.name = animation,
 			.sizeOverride = { size, size },
 		},
 		st::recentPeersEmptyMargin);
-	const auto animated = widget.data();
+	const auto animated = lottieIcon.widget.data();
+	auto animate = std::move(lottieIcon.animate);
 
 	sizeValue() | rpl::on_next([=](QSize size) {
 		const auto padding = st::recentPeersEmptyMargin;

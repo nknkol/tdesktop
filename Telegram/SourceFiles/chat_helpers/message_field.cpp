@@ -176,7 +176,7 @@ void EditLinkBox(
 		const auto starts = [&](const auto &protocol) {
   			return clipboard.startsWith(protocol);
 		};
-		return std::ranges::any_of(kLinkProtocols, starts) ? clipboard : QString();
+		return ranges::any_of(kLinkProtocols, starts) ? clipboard : QString();
 	}();
 	const auto url = Ui::AttachParentChild(
 		content,

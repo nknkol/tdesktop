@@ -58,8 +58,20 @@ struct TopReactorKey {
 	QString name;
 
 	friend inline auto operator<=>(
-		const TopReactorKey &,
-		const TopReactorKey &) = default;
+			const TopReactorKey &a,
+			const TopReactorKey &b) {
+		const auto left = a.photo.get();
+		const auto right = b.photo.get();
+		if (left != right) {
+			return std::less<>{}(left, right)
+				? std::strong_ordering::less
+				: std::strong_ordering::greater;
+		}
+		if (const auto result = (a.count <=> b.count); result != 0) {
+			return result;
+		}
+		return a.name <=> b.name;
+	}
 };
 
 [[nodiscard]] QImage GenerateBadgeImage(

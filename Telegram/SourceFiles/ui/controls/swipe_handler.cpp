@@ -398,7 +398,9 @@ SwipeBackResult SetupSwipeBack(
 	const auto state = lifetime.make_state<State>();
 
 	const auto paintCallback = [=] {
-		const auto [bg, fg] = colors();
+		const auto colorValues = colors();
+		const auto bg = colorValues.first;
+		const auto fg = colorValues.second;
 		const auto arrowPen = QPen(
 			fg,
 			st::lineWidth * 3 * sizeRatio,

@@ -1948,9 +1948,10 @@ void StartCraftAnimation(
 			if (!weak) {
 				return;
 			} else if (v::is<CraftResultError>(result)) {
-				box->uiShow()->show(MakeInformBox({
-					.text = v::get<CraftResultError>(result).type,
-				}));
+				auto args = ConfirmBoxArgs();
+				args.text.emplace<QString>(
+					v::get<CraftResultError>(result).type);
+				box->uiShow()->show(MakeInformBox(std::move(args)));
 				box->closeBox();
 				return;
 			} else if (v::is<CraftResultWait>(result)) {

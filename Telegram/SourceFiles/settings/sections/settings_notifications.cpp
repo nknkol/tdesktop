@@ -210,12 +210,15 @@ SplitToggle SetupSplitToggle(
 						rpl::single(float64(count))));
 	}) | rpl::flatten_latest();
 
-	const auto [button, toggleButton, checkView] = SetupSplitToggle(
+	const auto split = SetupSplitToggle(
 		container,
 		std::move(label),
 		icon,
 		NotificationsEnabledForType(session, type),
 		std::move(status));
+	const auto button = split.button;
+	const auto toggleButton = split.toggle;
+	const auto checkView = split.checkView;
 	button->setClickedCallback([=] {
 		showOther(NotificationsType::Id(type));
 	});
@@ -295,12 +298,15 @@ SplitToggle SetupSplitToggle(
 			: parts.join(u", "_q);
 	});
 
-	const auto [button, toggleButton, checkView] = SetupSplitToggle(
+	const auto split = SetupSplitToggle(
 		container,
 		tr::lng_notification_reactions(),
 		&st::menuIconGroupReactions,
 		rs.enabledCurrent(),
 		std::move(status));
+	const auto button = split.button;
+	const auto toggleButton = split.toggle;
+	const auto checkView = split.checkView;
 	button->setClickedCallback([=] {
 		showOther(NotificationsReactions::Id());
 	});

@@ -1950,7 +1950,9 @@ void SessionController::setupShortcuts() {
 		auto &&accounts = ranges::views::zip(
 			kShowAccount,
 			ranges::views::ints(0, accountsCount));
-		for (const auto &[command, index] : accounts) {
+		for (const auto &entry : accounts) {
+			const auto command = entry.first;
+			const auto index = entry.second;
 			request->check(command) && request->handle([=] {
 				const auto list = app->domain().orderedAccounts();
 				if (index >= list.size()) {

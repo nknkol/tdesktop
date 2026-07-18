@@ -629,7 +629,8 @@ void Histories::reportDelivery(not_null<HistoryItem*> item) {
 void Histories::reportPendingDeliveries() {
 	auto &pending = _pendingDeliveryReport;
 	for (auto i = begin(pending); i != end(pending);) {
-		auto &[peer, ids] = *i;
+		const auto peer = i->first;
+		auto &ids = i->second;
 		auto list = QVector<MTPint>();
 		if (_deliveryReportSent.contains(peer)) {
 			++i;

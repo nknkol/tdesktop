@@ -102,12 +102,15 @@ void AddToggleRow(
 		return FromLabel(from);
 	}) | rpl::flatten_latest();
 
-	const auto [button, toggleButton, checkView] = SetupSplitToggle(
+	const auto split = SetupSplitToggle(
 		container,
 		std::move(title),
 		icon,
 		fromCurrent() != NotifyFrom::None,
 		std::move(status));
+	const auto button = split.button;
+	const auto toggleButton = split.toggle;
+	const auto checkView = split.checkView;
 
 	std::move(
 		forToggle
