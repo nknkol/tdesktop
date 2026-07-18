@@ -5,6 +5,7 @@ phase directly:
 
 ```bash
 ./harmony.sh qt-init
+./harmony.sh submodule-patches
 ./harmony.sh node-addon-api
 ./harmony.sh runtime-deps
 ./harmony.sh deps

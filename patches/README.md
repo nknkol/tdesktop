@@ -31,3 +31,9 @@ Qt source checkouts are initialized separately by:
 ```bash
 ./harmony.sh qt-init
 ```
+
+Telegram submodule changes are kept under `patches/submodules/` and applied by:
+
+```bash
+./harmony.sh submodule-patches
+```

@@ -1,0 +1,614 @@
+From dc1d266972d4a563e79d5c646c4f0278c370ff4f Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Sat, 18 Jul 2026 21:54:29 +0800
+Subject: [PATCH] Add OHOS base platform stubs
+
+---
+ CMakeLists.txt                                |  31 +++++
+ base/platform/base_platform_info.h            |   2 +
+ .../ohos/base_battery_saving_ohos.cpp         |  26 ++++
+ .../ohos/base_file_utilities_ohos.cpp         |  77 ++++++++++++
+ .../ohos/base_global_shortcuts_ohos.cpp       |  33 ++++++
+ base/platform/ohos/base_haptic_ohos.cpp       |  18 +++
+ base/platform/ohos/base_info_ohos.cpp         |  74 ++++++++++++
+ base/platform/ohos/base_info_ohos.h           |  41 +++++++
+ base/platform/ohos/base_last_input_ohos.cpp   |  15 +++
+ .../ohos/base_power_save_blocker_ohos.cpp     |  20 ++++
+ .../ohos/base_system_media_controls_ohos.cpp  | 111 ++++++++++++++++++
+ base/platform/ohos/base_url_scheme_ohos.cpp   |  21 ++++
+ base/screen_reader_state.cpp                  |   4 +-
+ 13 files changed, 471 insertions(+), 2 deletions(-)
+ create mode 100644 base/platform/ohos/base_battery_saving_ohos.cpp
+ create mode 100644 base/platform/ohos/base_file_utilities_ohos.cpp
+ create mode 100644 base/platform/ohos/base_global_shortcuts_ohos.cpp
+ create mode 100644 base/platform/ohos/base_haptic_ohos.cpp
+ create mode 100644 base/platform/ohos/base_info_ohos.cpp
+ create mode 100644 base/platform/ohos/base_info_ohos.h
+ create mode 100644 base/platform/ohos/base_last_input_ohos.cpp
+ create mode 100644 base/platform/ohos/base_power_save_blocker_ohos.cpp
+ create mode 100644 base/platform/ohos/base_system_media_controls_ohos.cpp
+ create mode 100644 base/platform/ohos/base_url_scheme_ohos.cpp
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index bcf2d6a..a760048 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -59,6 +59,16 @@ PRIVATE
+     base/platform/linux/base_system_unlock_linux.h
+     base/platform/linux/base_url_scheme_linux.cpp
+     base/platform/linux/base_url_scheme_linux.h
++    base/platform/ohos/base_battery_saving_ohos.cpp
++    base/platform/ohos/base_file_utilities_ohos.cpp
++    base/platform/ohos/base_global_shortcuts_ohos.cpp
++    base/platform/ohos/base_haptic_ohos.cpp
++    base/platform/ohos/base_info_ohos.cpp
++    base/platform/ohos/base_info_ohos.h
++    base/platform/ohos/base_last_input_ohos.cpp
++    base/platform/ohos/base_power_save_blocker_ohos.cpp
++    base/platform/ohos/base_system_media_controls_ohos.cpp
++    base/platform/ohos/base_url_scheme_ohos.cpp
+     base/platform/mac/base_battery_saving_mac.mm
+     base/platform/mac/base_battery_saving_mac.h
+     base/platform/mac/base_confirm_quit.h
+@@ -253,6 +263,27 @@ if (DESKTOP_APP_DISABLE_X11_INTEGRATION)
+     )
+ endif()
+ 
++if (DESKTOP_APP_OHOS)
++    remove_target_sources(lib_base ${src_loc}
++        base/platform/linux/base_battery_saving_linux.cpp
++        base/platform/linux/base_file_utilities_linux.cpp
++        base/platform/linux/base_global_shortcuts_linux.cpp
++        base/platform/linux/base_haptic_linux.cpp
++        base/platform/linux/base_info_linux.cpp
++        base/platform/linux/base_last_input_linux.cpp
++        base/platform/linux/base_layout_switch_linux.cpp
++        base/platform/linux/base_linux_allocation_tracer.cpp
++        base/platform/linux/base_linux_app_launch_context.cpp
++        base/platform/linux/base_linux_dbus_utilities.cpp
++        base/platform/linux/base_linux_xdg_activation_token.cpp
++        base/platform/linux/base_linux_xdp_utilities.cpp
++        base/platform/linux/base_screen_reader_state_linux.cpp
++        base/platform/linux/base_power_save_blocker_linux.cpp
++        base/platform/linux/base_system_media_controls_linux.cpp
++        base/platform/linux/base_url_scheme_linux.cpp
++    )
++endif()
++
+ target_include_directories(lib_base
+ PUBLIC
+     ${src_loc}
+diff --git a/base/platform/base_platform_info.h b/base/platform/base_platform_info.h
+index 261ee24..144d0f0 100644
+--- a/base/platform/base_platform_info.h
++++ b/base/platform/base_platform_info.h
+@@ -80,6 +80,8 @@ void Finish();
+ #include "base/platform/win/base_info_win.h"
+ #elif defined Q_OS_MAC // Q_OS_WIN
+ #include "base/platform/mac/base_info_mac.h"
++#elif defined Q_OS_OHOS // Q_OS_WIN || Q_OS_MAC
++#include "base/platform/ohos/base_info_ohos.h"
+ #else // Q_OS_WIN || Q_OS_MAC
+ #include "base/platform/linux/base_info_linux.h"
+ #endif // else for Q_OS_WIN || Q_OS_MAC
+diff --git a/base/platform/ohos/base_battery_saving_ohos.cpp b/base/platform/ohos/base_battery_saving_ohos.cpp
+new file mode 100644
+index 0000000..1f46bf7
+--- /dev/null
++++ b/base/platform/ohos/base_battery_saving_ohos.cpp
+@@ -0,0 +1,26 @@
++// This file is part of Desktop App Toolkit,
++// a set of libraries for developing nice desktop applications.
++//
++// For license and copyright information please follow this link:
++// https://github.com/desktop-app/legal/blob/master/LEGAL
++//
++#include "base/battery_saving.h"
++
++namespace base::Platform {
++namespace {
++
++class BatterySaving final : public AbstractBatterySaving {
++public:
++	std::optional<bool> enabled() const override {
++		return std::nullopt;
++	}
++};
++
++} // namespace
++
++std::unique_ptr<AbstractBatterySaving> CreateBatterySaving(
++		Fn<void()> changeCallback) {
++	return std::make_unique<BatterySaving>();
++}
++
++} // namespace base::Platform
+diff --git a/base/platform/ohos/base_file_utilities_ohos.cpp b/base/platform/ohos/base_file_utilities_ohos.cpp
+new file mode 100644
+index 0000000..4dfb45c
+--- /dev/null
++++ b/base/platform/ohos/base_file_utilities_ohos.cpp
+@@ -0,0 +1,77 @@
++// This file is part of Desktop App Toolkit,
++// a set of libraries for developing nice desktop applications.
++//
++// For license and copyright information please follow this link:
++// https://github.com/desktop-app/legal/blob/master/LEGAL
++//
++#include "base/platform/base_platform_file_utilities.h"
++
++#include <QtCore/QCoreApplication>
++#include <QtCore/QDir>
++#include <QtCore/QFile>
++#include <QtCore/QFileInfo>
++#include <QtCore/QStandardPaths>
++#include <QtCore/QUrl>
++#include <QtGui/QDesktopServices>
++
++#include <sys/stat.h>
++#include <sys/types.h>
++#include <unistd.h>
++
++namespace base::Platform {
++
++void ShowInFolder(const QString &filepath) {
++	QDesktopServices::openUrl(
++		QUrl::fromLocalFile(QFileInfo(filepath).absolutePath()));
++}
++
++QString CurrentExecutablePath(int argc, char *argv[]) {
++	const auto exeLink = QFileInfo(u"/proc/self/exe"_q);
++	if (exeLink.exists() && exeLink.isSymLink()) {
++		return exeLink.canonicalFilePath();
++	}
++
++	if (argc) {
++		const auto argv0 = QFile::decodeName(argv[0]);
++		if (!argv0.isEmpty() && !argv0.contains(QLatin1Char('/'))) {
++			const auto argv0InPath = QStandardPaths::findExecutable(argv0);
++			if (!argv0InPath.isEmpty()) {
++				return argv0InPath;
++			}
++		}
++		return QFileInfo(argv0).absoluteFilePath();
++	}
++
++	return QCoreApplication::applicationFilePath();
++}
++
++void RemoveQuarantine(const QString &path) {
++}
++
++QString BundledResourcesPath() {
++	return QCoreApplication::applicationDirPath();
++}
++
++QString FileNameFromUserString(QString name) {
++	return name;
++}
++
++bool DeleteDirectory(QString path) {
++	return QDir(path).removeRecursively();
++}
++
++bool RenameWithOverwrite(const QString &from, const QString &to) {
++	if (QFile::exists(to) && !QFile::remove(to)) {
++		return false;
++	}
++	return QFile::rename(from, to);
++}
++
++void FlushFileData(QFile &file) {
++	file.flush();
++	if (const auto descriptor = file.handle()) {
++		fsync(descriptor);
++	}
++}
++
++} // namespace base::Platform
+diff --git a/base/platform/ohos/base_global_shortcuts_ohos.cpp b/base/platform/ohos/base_global_shortcuts_ohos.cpp
+new file mode 100644
+index 0000000..e469e20
+--- /dev/null
++++ b/base/platform/ohos/base_global_shortcuts_ohos.cpp
+@@ -0,0 +1,33 @@
++// This file is part of Desktop App Toolkit,
++// a set of libraries for developing nice desktop applications.
++//
++// For license and copyright information please follow this link:
++// https://github.com/desktop-app/legal/blob/master/LEGAL
++//
++#include "base/platform/base_platform_global_shortcuts.h"
++
++namespace base::Platform::GlobalShortcuts {
++
++bool Available() {
++	return false;
++}
++
++bool Allowed() {
++	return false;
++}
++
++void Start(Fn<void(GlobalShortcutKeyGeneric descriptor, bool down)> process) {
++}
++
++void Stop() {
++}
++
++QString KeyName(GlobalShortcutKeyGeneric descriptor) {
++	return QString();
++}
++
++bool IsToggleFullScreenKey(not_null<QKeyEvent*> e) {
++	return false;
++}
++
++} // namespace base::Platform::GlobalShortcuts
+diff --git a/base/platform/ohos/base_haptic_ohos.cpp b/base/platform/ohos/base_haptic_ohos.cpp
+new file mode 100644
+index 0000000..b308369
+--- /dev/null
++++ b/base/platform/ohos/base_haptic_ohos.cpp
+@@ -0,0 +1,18 @@
++// This file is part of Desktop App Toolkit,
++// a set of libraries for developing nice desktop applications.
++//
++// For license and copyright information please follow this link:
++// https://github.com/desktop-app/legal/blob/master/LEGAL
++//
++#include "base/platform/base_platform_haptic.h"
++
++namespace base::Platform {
++
++void Haptic() {
++}
++
++bool IsSwipeBackEnabled() {
++	return true;
++}
++
++} // namespace base::Platform
+diff --git a/base/platform/ohos/base_info_ohos.cpp b/base/platform/ohos/base_info_ohos.cpp
+new file mode 100644
+index 0000000..3d146cb
+--- /dev/null
++++ b/base/platform/ohos/base_info_ohos.cpp
+@@ -0,0 +1,74 @@
++// This file is part of Desktop App Toolkit,
++// a set of libraries for developing nice desktop applications.
++//
++// For license and copyright information please follow this link:
++// https://github.com/desktop-app/legal/blob/master/LEGAL
++//
++#include "base/platform/ohos/base_info_ohos.h"
++
++#include <QtCore/QDate>
++#include <QtCore/QJsonObject>
++#include <QtCore/QLocale>
++#include <QtCore/QSysInfo>
++
++namespace Platform {
++
++QString DeviceModelPretty() {
++	return QSysInfo::prettyProductName();
++}
++
++QString SystemVersionPretty() {
++	return QSysInfo::prettyProductName();
++}
++
++QString SystemCountry() {
++	return QLocale::territoryToCode(QLocale::system().territory());
++}
++
++QString SystemLanguage() {
++	return QLocale::languageToCode(QLocale::system().language());
++}
++
++QDate WhenSystemBecomesOutdated() {
++	return QDate();
++}
++
++int AutoUpdateVersion() {
++	return 0;
++}
++
++QString AutoUpdateKey() {
++	return QString();
++}
++
++QString GetLibcName() {
++	return u"musl"_q;
++}
++
++QString GetLibcVersion() {
++	return QString();
++}
++
++QString GetWindowManager() {
++	return QString();
++}
++
++bool IsX11() {
++	return false;
++}
++
++bool IsWayland() {
++	return false;
++}
++
++bool IsXwayland() {
++	return false;
++}
++
++void Start(QJsonObject options) {
++}
++
++void Finish() {
++}
++
++} // namespace Platform
+diff --git a/base/platform/ohos/base_info_ohos.h b/base/platform/ohos/base_info_ohos.h
+new file mode 100644
+index 0000000..61ff2da
+--- /dev/null
++++ b/base/platform/ohos/base_info_ohos.h
+@@ -0,0 +1,41 @@
++// This file is part of Desktop App Toolkit,
++// a set of libraries for developing nice desktop applications.
++//
++// For license and copyright information please follow this link:
++// https://github.com/desktop-app/legal/blob/master/LEGAL
++//
++#pragma once
++
++#include "base/platform/base_platform_info.h"
++
++namespace Platform {
++
++inline OutdateReason WhySystemBecomesOutdated() {
++	return OutdateReason::IsOld;
++}
++
++inline constexpr bool IsLinux() {
++	return false;
++}
++
++inline constexpr bool IsWindows() { return false; }
++inline constexpr bool IsWindows32Bit() { return false; }
++inline constexpr bool IsWindows64Bit() { return false; }
++inline constexpr bool IsWindowsARM64() { return false; }
++inline constexpr bool IsWindowsStoreBuild() { return false; }
++inline bool IsWindows7OrGreater() { return false; }
++inline bool IsWindows8OrGreater() { return false; }
++inline bool IsWindows8Point1OrGreater() { return false; }
++inline bool IsWindows10OrGreater() { return false; }
++inline bool IsWindows11OrGreater() { return false; }
++inline constexpr bool IsMac() { return false; }
++inline constexpr bool IsMacStoreBuild() { return false; }
++inline bool IsMac10_12OrGreater() { return false; }
++inline bool IsMac10_13OrGreater() { return false; }
++inline bool IsMac10_14OrGreater() { return false; }
++inline bool IsMac10_15OrGreater() { return false; }
++inline bool IsMac11_0OrGreater() { return false; }
++inline bool IsMac26_0OrGreater() { return false; }
++inline bool MetalSupported() { return false; }
++
++} // namespace Platform
+diff --git a/base/platform/ohos/base_last_input_ohos.cpp b/base/platform/ohos/base_last_input_ohos.cpp
+new file mode 100644
+index 0000000..108a315
+--- /dev/null
++++ b/base/platform/ohos/base_last_input_ohos.cpp
+@@ -0,0 +1,15 @@
++// This file is part of Desktop App Toolkit,
++// a set of libraries for developing nice desktop applications.
++//
++// For license and copyright information please follow this link:
++// https://github.com/desktop-app/legal/blob/master/LEGAL
++//
++#include "base/platform/base_platform_last_input.h"
++
++namespace base::Platform {
++
++std::optional<crl::time> LastUserInputTime() {
++	return std::nullopt;
++}
++
++} // namespace base::Platform
+diff --git a/base/platform/ohos/base_power_save_blocker_ohos.cpp b/base/platform/ohos/base_power_save_blocker_ohos.cpp
+new file mode 100644
+index 0000000..66985eb
+--- /dev/null
++++ b/base/platform/ohos/base_power_save_blocker_ohos.cpp
+@@ -0,0 +1,20 @@
++// This file is part of Desktop App Toolkit,
++// a set of libraries for developing nice desktop applications.
++//
++// For license and copyright information please follow this link:
++// https://github.com/desktop-app/legal/blob/master/LEGAL
++//
++#include "base/platform/base_platform_power_save_blocker.h"
++
++namespace base::Platform {
++
++void BlockPowerSave(
++		PowerSaveBlockType type,
++		const QString &description,
++		QPointer<QWindow> window) {
++}
++
++void UnblockPowerSave(PowerSaveBlockType type, QPointer<QWindow> window) {
++}
++
++} // namespace base::Platform
+diff --git a/base/platform/ohos/base_system_media_controls_ohos.cpp b/base/platform/ohos/base_system_media_controls_ohos.cpp
+new file mode 100644
+index 0000000..896b964
+--- /dev/null
++++ b/base/platform/ohos/base_system_media_controls_ohos.cpp
+@@ -0,0 +1,111 @@
++// This file is part of Desktop App Toolkit,
++// a set of libraries for developing nice desktop applications.
++//
++// For license and copyright information please follow this link:
++// https://github.com/desktop-app/legal/blob/master/LEGAL
++//
++#include "base/platform/base_platform_system_media_controls.h"
++
++namespace base::Platform {
++
++struct SystemMediaControls::Private {
++	rpl::event_stream<Command> commandRequests;
++	rpl::event_stream<float64> seekRequests;
++	rpl::event_stream<float64> volumeChangeRequests;
++	rpl::event_stream<> updatePositionRequests;
++};
++
++SystemMediaControls::SystemMediaControls()
++: _private(std::make_unique<Private>()) {
++}
++
++SystemMediaControls::~SystemMediaControls() = default;
++
++bool SystemMediaControls::init() {
++	return false;
++}
++
++void SystemMediaControls::setApplicationName(const QString &name) {
++}
++
++void SystemMediaControls::setEnabled(bool enabled) {
++}
++
++void SystemMediaControls::setIsNextEnabled(bool value) {
++}
++
++void SystemMediaControls::setIsPreviousEnabled(bool value) {
++}
++
++void SystemMediaControls::setIsPlayPauseEnabled(bool value) {
++}
++
++void SystemMediaControls::setIsStopEnabled(bool value) {
++}
++
++void SystemMediaControls::setPlaybackStatus(PlaybackStatus status) {
++}
++
++void SystemMediaControls::setLoopStatus(LoopStatus status) {
++}
++
++void SystemMediaControls::setShuffle(bool value) {
++}
++
++void SystemMediaControls::setTitle(const QString &title) {
++}
++
++void SystemMediaControls::setArtist(const QString &artist) {
++}
++
++void SystemMediaControls::setThumbnail(const QImage &thumbnail) {
++}
++
++void SystemMediaControls::setDuration(int duration) {
++}
++
++void SystemMediaControls::setPosition(int position) {
++}
++
++void SystemMediaControls::setVolume(float64 volume) {
++}
++
++void SystemMediaControls::clearThumbnail() {
++}
++
++void SystemMediaControls::clearMetadata() {
++}
++
++void SystemMediaControls::updateDisplay() {
++}
++
++auto SystemMediaControls::commandRequests() const
++-> rpl::producer<SystemMediaControls::Command> {
++	return _private->commandRequests.events();
++}
++
++rpl::producer<float64> SystemMediaControls::seekRequests() const {
++	return _private->seekRequests.events();
++}
++
++rpl::producer<float64> SystemMediaControls::volumeChangeRequests() const {
++	return _private->volumeChangeRequests.events();
++}
++
++rpl::producer<> SystemMediaControls::updatePositionRequests() const {
++	return _private->updatePositionRequests.events();
++}
++
++bool SystemMediaControls::seekingSupported() const {
++	return false;
++}
++
++bool SystemMediaControls::volumeSupported() const {
++	return false;
++}
++
++bool SystemMediaControls::Supported() {
++	return false;
++}
++
++} // namespace base::Platform
+diff --git a/base/platform/ohos/base_url_scheme_ohos.cpp b/base/platform/ohos/base_url_scheme_ohos.cpp
+new file mode 100644
+index 0000000..65cf32d
+--- /dev/null
++++ b/base/platform/ohos/base_url_scheme_ohos.cpp
+@@ -0,0 +1,21 @@
++// This file is part of Desktop App Toolkit,
++// a set of libraries for developing nice desktop applications.
++//
++// For license and copyright information please follow this link:
++// https://github.com/desktop-app/legal/blob/master/LEGAL
++//
++#include "base/platform/base_platform_url_scheme.h"
++
++namespace base::Platform {
++
++bool CheckUrlScheme(const UrlSchemeDescriptor &descriptor) {
++	return false;
++}
++
++void RegisterUrlScheme(const UrlSchemeDescriptor &descriptor) {
++}
++
++void UnregisterUrlScheme(const UrlSchemeDescriptor &descriptor) {
++}
++
++} // namespace base::Platform
+diff --git a/base/screen_reader_state.cpp b/base/screen_reader_state.cpp
+index 2eab96a..ca26bcf 100644
+--- a/base/screen_reader_state.cpp
++++ b/base/screen_reader_state.cpp
+@@ -4,7 +4,7 @@
+ #include "base/platform/mac/base_screen_reader_state_mac.h"
+ #elif defined(Q_OS_WIN) // Q_OS_MAC
+ #include "base/platform/win/base_screen_reader_state_win.h"
+-#elif defined(Q_OS_LINUX) // Q_OS_MAC || Q_OS_WIN
++#elif defined(Q_OS_LINUX) && !defined(Q_OS_OHOS) // Q_OS_MAC || Q_OS_WIN
+ #include "base/platform/linux/base_screen_reader_state_linux.h"
+ #endif // Q_OS_MAC || Q_OS_WIN || Q_OS_LINUX
+ 
+@@ -17,7 +17,7 @@ ScreenReaderState *ScreenReaderState::Instance() {
+ 	static auto instance = Platform::MacScreenReaderState();
+ #elif defined(Q_OS_WIN) // Q_OS_MAC
+ 	static auto instance = Platform::WinScreenReaderState();
+-#elif defined(Q_OS_LINUX) // Q_OS_MAC || Q_OS_WIN
++#elif defined(Q_OS_LINUX) && !defined(Q_OS_OHOS) // Q_OS_MAC || Q_OS_WIN
+ 	static auto instance = Platform::LinuxScreenReaderState();
+ #else // Q_OS_MAC || Q_OS_WIN || Q_OS_LINUX
+ 	static auto instance = GeneralScreenReaderState();
+-- 
+2.55.0
+

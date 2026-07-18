@@ -1,0 +1,268 @@
+From 8c96f0ea5c940050df8c85e1b5927d49bc574ff0 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Sat, 18 Jul 2026 21:54:34 +0800
+Subject: [PATCH] Add OHOS UI platform stubs
+
+---
+ CMakeLists.txt                            | 14 ++++
+ cmake/generate_emoji.cmake                |  2 +-
+ cmake/generate_palette.cmake              |  2 +-
+ cmake/generate_styles.cmake               |  2 +-
+ ui/platform/ohos/ui_utility_ohos.h        | 88 +++++++++++++++++++++++
+ ui/platform/ohos/ui_window_ohos.cpp       | 25 +++++++
+ ui/platform/ohos/ui_window_title_ohos.cpp | 31 ++++++++
+ ui/platform/ui_platform_utility.h         |  2 +
+ 8 files changed, 163 insertions(+), 3 deletions(-)
+ create mode 100644 ui/platform/ohos/ui_utility_ohos.h
+ create mode 100644 ui/platform/ohos/ui_window_ohos.cpp
+ create mode 100644 ui/platform/ohos/ui_window_title_ohos.cpp
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 9ab73fa..83053ec 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -127,6 +127,9 @@ PRIVATE
+     ui/platform/linux/ui_window_title_linux.h
+     ui/platform/linux/ui_utility_linux.cpp
+     ui/platform/linux/ui_utility_linux.h
++    ui/platform/ohos/ui_window_ohos.cpp
++    ui/platform/ohos/ui_window_title_ohos.cpp
++    ui/platform/ohos/ui_utility_ohos.h
+     ui/platform/mac/ui_window_mac.h
+     ui/platform/mac/ui_window_mac.mm
+     ui/platform/mac/ui_window_title_mac.h
+@@ -336,6 +339,17 @@ PRIVATE
+     emoji_suggestions/emoji_suggestions_helper.h
+ )
+ 
++if (DESKTOP_APP_OHOS)
++    remove_target_sources(lib_ui ${src_loc}
++        ui/platform/linux/ui_window_linux.cpp
++        ui/platform/linux/ui_window_linux.h
++        ui/platform/linux/ui_window_title_linux.cpp
++        ui/platform/linux/ui_window_title_linux.h
++        ui/platform/linux/ui_utility_linux.cpp
++        ui/platform/linux/ui_utility_linux.h
++    )
++endif()
++
+ if (DESKTOP_APP_USE_PACKAGED_FONTS)
+     target_compile_definitions(lib_ui PRIVATE LIB_UI_USE_PACKAGED_FONTS)
+     remove_target_sources(lib_ui ${src_loc} fonts/fonts.qrc)
+diff --git a/cmake/generate_emoji.cmake b/cmake/generate_emoji.cmake
+index 9262e78..683408f 100644
+--- a/cmake/generate_emoji.cmake
++++ b/cmake/generate_emoji.cmake
+@@ -20,7 +20,7 @@ function(generate_emoji target_name emoji_map suggestions_json)
+     BYPRODUCTS
+         ${gen_files}
+     COMMAND
+-        codegen_emoji
++        $<TARGET_FILE:codegen_emoji>
+         -o${gen_dst}
+         ${gen_src}
+     COMMENT "Generating emoji (${target_name})"
+diff --git a/cmake/generate_palette.cmake b/cmake/generate_palette.cmake
+index e3f7043..5413c0c 100644
+--- a/cmake/generate_palette.cmake
++++ b/cmake/generate_palette.cmake
+@@ -15,7 +15,7 @@ function(generate_palette target_name palette_file)
+     BYPRODUCTS
+         ${gen_files}
+     COMMAND
+-        codegen_style
++        $<TARGET_FILE:codegen_style>
+         -I${gen_dst}
+         -o${gen_dst}/styles
+         -t${gen_dst}/styles/palette
+diff --git a/cmake/generate_styles.cmake b/cmake/generate_styles.cmake
+index 84617ea..44051c4 100644
+--- a/cmake/generate_styles.cmake
++++ b/cmake/generate_styles.cmake
+@@ -22,7 +22,7 @@ function(generate_styles target_name src_loc style_files dependent_style_files)
+     BYPRODUCTS
+         ${gen_files}
+     COMMAND
+-        codegen_style
++        $<TARGET_FILE:codegen_style>
+         -I${src_loc}
+         -I${submodules_loc}/lib_ui
+         -I${submodules_loc}/Resources
+diff --git a/ui/platform/ohos/ui_utility_ohos.h b/ui/platform/ohos/ui_utility_ohos.h
+new file mode 100644
+index 0000000..60b9665
+--- /dev/null
++++ b/ui/platform/ohos/ui_utility_ohos.h
+@@ -0,0 +1,88 @@
++// This file is part of Desktop App Toolkit,
++// a set of libraries for developing nice desktop applications.
++//
++// For license and copyright information please follow this link:
++// https://github.com/desktop-app/legal/blob/master/LEGAL
++//
++#pragma once
++
++#include "ui/platform/ui_platform_utility.h"
++
++#include <QtGui/QGuiApplication>
++#include <QtWidgets/QWidget>
++
++namespace Ui::Platform {
++
++inline bool IsApplicationActive() {
++	return QGuiApplication::applicationState() == Qt::ApplicationActive;
++}
++
++inline bool TranslucentWindowsSupported() {
++	return true;
++}
++
++inline void InitOnTopPanel(not_null<QWidget*> panel) {
++}
++
++inline void DeInitOnTopPanel(not_null<QWidget*> panel) {
++}
++
++inline void ReInitOnTopPanel(not_null<QWidget*> panel) {
++}
++
++inline void ShowOverAll(not_null<QWidget*> widget, bool canFocus) {
++	widget->show();
++}
++
++inline void IgnoreAllActivation(not_null<QWidget*> widget) {
++}
++
++inline void ClearTransientParent(not_null<QWidget*> widget) {
++}
++
++inline std::optional<QRect> ForeignWindowGeometry(
++		const ForeignParent &parent) {
++	return std::nullopt;
++}
++
++inline void SetForeignTransientParent(
++		not_null<QWidget*> widget,
++		const ForeignParent &parent) {
++}
++
++inline void AcceptAllMouseInput(not_null<QWidget*> widget) {
++}
++
++inline void DisableSystemWindowResize(not_null<QWidget*> widget, QSize ratio) {
++}
++
++inline std::optional<bool> IsOverlapped(
++		not_null<QWidget*> widget,
++		const QRect &rect) {
++	return std::nullopt;
++}
++
++inline constexpr bool UseMainQueueGeneric() {
++	return true;
++}
++
++inline bool WindowMarginsSupported() {
++	return false;
++}
++
++inline void SetWindowMargins(
++		not_null<QWidget*> widget,
++		const QMargins &margins) {
++}
++
++inline void ShowWindowMenu(not_null<QWidget*> widget, const QPoint &point) {
++}
++
++inline void FixPopupMenuNativeEmojiPopup(not_null<PopupMenu*> menu) {
++}
++
++inline SystemTextReplaceResult FindSystemTextReplace(const QString &text) {
++	return {};
++}
++
++} // namespace Ui::Platform
+diff --git a/ui/platform/ohos/ui_window_ohos.cpp b/ui/platform/ohos/ui_window_ohos.cpp
+new file mode 100644
+index 0000000..a95947f
+--- /dev/null
++++ b/ui/platform/ohos/ui_window_ohos.cpp
+@@ -0,0 +1,25 @@
++// This file is part of Desktop App Toolkit,
++// a set of libraries for developing nice desktop applications.
++//
++// For license and copyright information please follow this link:
++// https://github.com/desktop-app/legal/blob/master/LEGAL
++//
++#include "ui/platform/ui_platform_window.h"
++
++namespace Ui::Platform {
++
++std::unique_ptr<BasicWindowHelper> CreateSpecialWindowHelper(
++		not_null<RpWidget*> window) {
++	return nullptr;
++}
++
++bool NativeWindowFrameSupported() {
++	return true;
++}
++
++rpl::producer<FullScreenEvent> FullScreenEvents(
++		not_null<RpWidget*> window) {
++	return rpl::never<FullScreenEvent>();
++}
++
++} // namespace Ui::Platform
+diff --git a/ui/platform/ohos/ui_window_title_ohos.cpp b/ui/platform/ohos/ui_window_title_ohos.cpp
+new file mode 100644
+index 0000000..64cf7b2
+--- /dev/null
++++ b/ui/platform/ohos/ui_window_title_ohos.cpp
+@@ -0,0 +1,31 @@
++// This file is part of Desktop App Toolkit,
++// a set of libraries for developing nice desktop applications.
++//
++// For license and copyright information please follow this link:
++// https://github.com/desktop-app/legal/blob/master/LEGAL
++//
++#include "ui/platform/ui_platform_window_title.h"
++
++namespace Ui::Platform {
++namespace {
++
++class TitleControlsLayoutImpl final : public TitleControlsLayout {
++public:
++	TitleControlsLayoutImpl()
++	: TitleControlsLayout({
++		.right = {
++			TitleControls::Control::Minimize,
++			TitleControls::Control::Maximize,
++			TitleControls::Control::Close,
++		},
++	}) {
++	}
++};
++
++} // namespace
++
++std::shared_ptr<TitleControlsLayout> TitleControlsLayout::Create() {
++	return std::make_shared<TitleControlsLayoutImpl>();
++}
++
++} // namespace Ui::Platform
+diff --git a/ui/platform/ui_platform_utility.h b/ui/platform/ui_platform_utility.h
+index e67a191..33c8ce2 100644
+--- a/ui/platform/ui_platform_utility.h
++++ b/ui/platform/ui_platform_utility.h
+@@ -89,6 +89,8 @@ struct SystemTextReplaceResult {
+ #include "ui/platform/win/ui_utility_win.h"
+ #elif defined Q_OS_MAC // Q_OS_WINRT || Q_OS_WIN
+ #include "ui/platform/mac/ui_utility_mac.h"
++#elif defined Q_OS_OHOS // Q_OS_WINRT || Q_OS_WIN || Q_OS_MAC
++#include "ui/platform/ohos/ui_utility_ohos.h"
+ #else // Q_OS_WINRT || Q_OS_WIN || Q_OS_MAC
+ #include "ui/platform/linux/ui_utility_linux.h"
+ #endif // else for Q_OS_WINRT || Q_OS_WIN || Q_OS_MAC
+-- 
+2.55.0
+

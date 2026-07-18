@@ -79,6 +79,7 @@ verify_telegram() {
 }
 
 main() {
+	"$SCRIPT_DIR/apply-submodule-patches-harmony.sh"
 	log "configure Telegram Desktop for OHOS"
 	configure_telegram "$@"
 	if [[ "$CONFIGURE_ONLY" != 1 ]]; then

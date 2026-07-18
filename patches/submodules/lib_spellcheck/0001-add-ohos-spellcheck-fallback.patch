@@ -1,0 +1,102 @@
+From 78a8b5716b5cffaacbebc9b25a4620601542f079 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Sat, 18 Jul 2026 21:54:40 +0800
+Subject: [PATCH] Add OHOS spellcheck fallback
+
+---
+ CMakeLists.txt                             | 21 ++++++++++++++++++++-
+ spellcheck/platform/ohos/language_ohos.cpp | 15 +++++++++++++++
+ spellcheck/platform/ohos/language_ohos.h   | 13 +++++++++++++
+ 3 files changed, 48 insertions(+), 1 deletion(-)
+ create mode 100644 spellcheck/platform/ohos/language_ohos.cpp
+ create mode 100644 spellcheck/platform/ohos/language_ohos.h
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 23db91b..695c9b4 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -28,7 +28,8 @@ if (APPLE)
+ endif()
+ 
+ set(use_cld3 0)
+-if (LINUX OR DESKTOP_APP_USE_CLD3)
++if ((LINUX OR DESKTOP_APP_OHOS OR DESKTOP_APP_USE_CLD3)
++  AND NOT DESKTOP_APP_USE_HUNSPELL_ONLY)
+     set(use_cld3 1)
+ endif()
+ 
+@@ -45,6 +46,8 @@ PRIVATE
+     spellcheck/platform/linux/spellcheck_linux.h
+     spellcheck/platform/mac/language_mac.h
+     spellcheck/platform/mac/language_mac.mm
++    spellcheck/platform/ohos/language_ohos.cpp
++    spellcheck/platform/ohos/language_ohos.h
+     spellcheck/platform/mac/spellcheck_mac.h
+     spellcheck/platform/mac/spellcheck_mac.mm
+     spellcheck/platform/win/language_win.cpp
+@@ -111,6 +114,22 @@ else()
+     )
+ endif()
+ 
++if (DESKTOP_APP_OHOS)
++    remove_target_sources(lib_spellcheck ${src_loc}
++        spellcheck/platform/linux/language_linux.cpp
++        spellcheck/platform/linux/language_linux.h
++        spellcheck/platform/mac/language_mac.h
++        spellcheck/platform/mac/language_mac.mm
++        spellcheck/platform/win/language_win.cpp
++        spellcheck/platform/win/language_win.h
++    )
++else()
++    remove_target_sources(lib_spellcheck ${src_loc}
++        spellcheck/platform/ohos/language_ohos.cpp
++        spellcheck/platform/ohos/language_ohos.h
++    )
++endif()
++
+ # We should support both types of spellchecker for Windows.
+ if (WIN32 OR NOT system_spellchecker)
+     target_link_libraries(lib_spellcheck PRIVATE desktop-app::external_hunspell)
+diff --git a/spellcheck/platform/ohos/language_ohos.cpp b/spellcheck/platform/ohos/language_ohos.cpp
+new file mode 100644
+index 0000000..caefb97
+--- /dev/null
++++ b/spellcheck/platform/ohos/language_ohos.cpp
+@@ -0,0 +1,15 @@
++// This file is part of Desktop App Toolkit,
++// a set of libraries for developing nice desktop applications.
++//
++// For license and copyright information please follow this link:
++// https://github.com/desktop-app/legal/blob/master/LEGAL
++//
++#include "spellcheck/platform/ohos/language_ohos.h"
++
++namespace Platform::Language {
++
++LanguageId Recognize(QStringView text) {
++	return {};
++}
++
++} // namespace Platform::Language
+diff --git a/spellcheck/platform/ohos/language_ohos.h b/spellcheck/platform/ohos/language_ohos.h
+new file mode 100644
+index 0000000..6b66923
+--- /dev/null
++++ b/spellcheck/platform/ohos/language_ohos.h
+@@ -0,0 +1,13 @@
++// This file is part of Desktop App Toolkit,
++// a set of libraries for developing nice desktop applications.
++//
++// For license and copyright information please follow this link:
++// https://github.com/desktop-app/legal/blob/master/LEGAL
++//
++#pragma once
++
++#include "spellcheck/platform/platform_language.h"
++
++namespace Platform::Language {
++
++} // namespace Platform::Language
+-- 
+2.55.0
+

@@ -1,0 +1,674 @@
+From 35e001b2b1eca52497307a932b61ea6f783f0edf Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Sat, 18 Jul 2026 21:54:13 +0800
+Subject: [PATCH] Add OHOS dependency wiring
+
+---
+ external/ada/CMakeLists.txt                   | 13 ++++++++
+ external/boost/CMakeLists.txt                 | 14 +++++++++
+ external/ffmpeg/CMakeLists.txt                | 31 +++++++++++++++++++
+ external/hunspell/CMakeLists.txt              |  7 +++++
+ external/jpeg/CMakeLists.txt                  | 13 ++++++++
+ external/kcoreaddons/CMakeLists.txt           |  2 +-
+ external/minizip/CMakeLists.txt               | 22 +++++++++++++
+ external/openal/CMakeLists.txt                | 12 +++++++
+ external/openh264/CMakeLists.txt              | 13 ++++++++
+ .../openssl/openssl_common/CMakeLists.txt     |  7 ++++-
+ .../openssl/openssl_crypto/CMakeLists.txt     |  8 +++++
+ external/openssl/openssl_ssl/CMakeLists.txt   |  8 +++++
+ external/opus/CMakeLists.txt                  | 13 ++++++++
+ external/qt/CMakeLists.txt                    |  2 +-
+ external/qt/package.cmake                     |  4 +--
+ external/qt/qt_static_plugins/CMakeLists.txt  |  6 +++-
+ external/rnnoise/CMakeLists.txt               | 13 ++++++++
+ external/tde2e/CMakeLists.txt                 | 22 +++++++++++++
+ external/vpx/CMakeLists.txt                   | 13 ++++++++
+ external/webrtc/CMakeLists.txt                | 24 ++++++++++++++
+ external/zlib/CMakeLists.txt                  | 13 ++++++++
+ nice_target_sources.cmake                     | 10 ++++++
+ options.cmake                                 | 12 ++++++-
+ validate_special_target.cmake                 | 14 +++++++++
+ variables.cmake                               |  6 ++--
+ 25 files changed, 293 insertions(+), 9 deletions(-)
+
+diff --git a/external/ada/CMakeLists.txt b/external/ada/CMakeLists.txt
+index 4b8063b..14b9603 100644
+--- a/external/ada/CMakeLists.txt
++++ b/external/ada/CMakeLists.txt
+@@ -34,6 +34,19 @@ elseif (APPLE)
+     set_target_properties(external_ada PROPERTIES
+         IMPORTED_LOCATION ${libs_loc}/local/lib/libada.a
+     )
++elseif (DESKTOP_APP_OHOS)
++    set(ada_loc ${CMAKE_SOURCE_DIR}/.build/build-deps-ohos/install)
++    set(ada_library ${ada_loc}/lib/libada.a)
++    if (NOT EXISTS ${ada_library})
++        message(FATAL_ERROR "Could not find ${ada_library}")
++    endif()
++    target_include_directories(external_ada SYSTEM
++    INTERFACE
++        ${ada_loc}/include
++    )
++    set_target_properties(external_ada PROPERTIES
++        IMPORTED_LOCATION "${ada_library}"
++    )
+ else()
+     target_include_directories(external_ada SYSTEM
+     INTERFACE
+diff --git a/external/boost/CMakeLists.txt b/external/boost/CMakeLists.txt
+index 7a4e811..061ddfd 100644
+--- a/external/boost/CMakeLists.txt
++++ b/external/boost/CMakeLists.txt
+@@ -19,6 +19,20 @@ if (DESKTOP_APP_USE_PACKAGED OR LINUX)
+     return()
+ endif()
+ 
++if (DESKTOP_APP_OHOS)
++    set(boost_loc ${CMAKE_SOURCE_DIR}/.build/build-deps-ohos/install)
++    set(boost_regex_library ${boost_loc}/lib/libboost_regex.a)
++    if (NOT EXISTS ${boost_regex_library})
++        message(FATAL_ERROR "Could not find ${boost_regex_library}")
++    endif()
++    target_include_directories(external_boost_regex SYSTEM
++    INTERFACE
++        ${boost_loc}/include
++    )
++    target_link_libraries(external_boost_regex INTERFACE ${boost_regex_library})
++    return()
++endif()
++
+ target_include_directories(external_boost_regex SYSTEM
+ INTERFACE
+     ${libs_loc}/regex/include
+diff --git a/external/ffmpeg/CMakeLists.txt b/external/ffmpeg/CMakeLists.txt
+index 7854c9f..58a94fa 100644
+--- a/external/ffmpeg/CMakeLists.txt
++++ b/external/ffmpeg/CMakeLists.txt
+@@ -21,6 +21,37 @@ if (DESKTOP_APP_USE_PACKAGED OR LINUX)
+     return()
+ endif()
+ 
++if (DESKTOP_APP_OHOS)
++    set(ffmpeg_loc ${CMAKE_SOURCE_DIR}/.build/build-deps-ohos/install)
++    foreach (library avfilter avformat avcodec swresample swscale avutil)
++        if (NOT EXISTS ${ffmpeg_loc}/lib/lib${library}.a)
++            message(FATAL_ERROR "Could not find ${ffmpeg_loc}/lib/lib${library}.a")
++        endif()
++    endforeach()
++    target_include_directories(external_ffmpeg SYSTEM
++    INTERFACE
++        ${ffmpeg_loc}/include
++    )
++    target_link_libraries(external_ffmpeg
++    INTERFACE
++        ${ffmpeg_loc}/lib/libavfilter.a
++        ${ffmpeg_loc}/lib/libavformat.a
++        ${ffmpeg_loc}/lib/libavcodec.a
++        ${ffmpeg_loc}/lib/libswresample.a
++        ${ffmpeg_loc}/lib/libswscale.a
++        ${ffmpeg_loc}/lib/libavutil.a
++        $<LINK_ONLY:desktop-app::external_openh264>
++        $<TARGET_FILE:desktop-app::external_openh264>
++        $<LINK_ONLY:desktop-app::external_opus>
++        $<TARGET_FILE:desktop-app::external_opus>
++        $<LINK_ONLY:desktop-app::external_vpx>
++        $<TARGET_FILE:desktop-app::external_vpx>
++        c++
++        c++abi
++    )
++    return()
++endif()
++
+ set(ffmpeg_lib_loc ${libs_loc}/ffmpeg)
+ 
+ target_include_directories(external_ffmpeg SYSTEM
+diff --git a/external/hunspell/CMakeLists.txt b/external/hunspell/CMakeLists.txt
+index 14e83f1..fb7e8db 100644
+--- a/external/hunspell/CMakeLists.txt
++++ b/external/hunspell/CMakeLists.txt
+@@ -74,6 +74,13 @@ if (WIN32)
+     )
+ endif()
+ 
++if (DESKTOP_APP_OHOS)
++    target_compile_options(external_hunspell_bundled
++    PRIVATE
++        -Wno-error=nonnull
++    )
++endif()
++
+ target_link_libraries(external_hunspell
+ INTERFACE
+     external_hunspell_bundled
+diff --git a/external/jpeg/CMakeLists.txt b/external/jpeg/CMakeLists.txt
+index cfa4c26..fcc9006 100644
+--- a/external/jpeg/CMakeLists.txt
++++ b/external/jpeg/CMakeLists.txt
+@@ -27,6 +27,19 @@ elseif (APPLE)
+     set_target_properties(external_jpeg PROPERTIES
+         IMPORTED_LOCATION ${libs_loc}/local/lib/libjpeg.a
+     )
++elseif (DESKTOP_APP_OHOS)
++    get_filename_component(qt_install_prefix "${Qt6_DIR}/../../.." ABSOLUTE)
++    set(jpeg_library ${qt_install_prefix}/lib/libQt6BundledLibjpeg.a)
++    if (NOT EXISTS ${jpeg_library})
++        message(FATAL_ERROR "Could not find ${jpeg_library}")
++    endif()
++    target_include_directories(external_jpeg SYSTEM
++    INTERFACE
++        ${qt_install_prefix}/include/QtJpeg
++    )
++    set_target_properties(external_jpeg PROPERTIES
++        IMPORTED_LOCATION "${jpeg_library}"
++    )
+ else()
+     find_library(DESKTOP_APP_JPEG_LIBRARIES libjpeg.a REQUIRED)
+     set_target_properties(external_jpeg PROPERTIES
+diff --git a/external/kcoreaddons/CMakeLists.txt b/external/kcoreaddons/CMakeLists.txt
+index 2379dc5..e8b2025 100644
+--- a/external/kcoreaddons/CMakeLists.txt
++++ b/external/kcoreaddons/CMakeLists.txt
+@@ -35,7 +35,7 @@ PRIVATE
+     util/kuser_unix.cpp
+ )
+ 
+-if (NOT LINUX)
++if (NOT LINUX AND NOT DESKTOP_APP_OHOS)
+     remove_target_sources(external_kcoreaddons_bundled ${kcoreaddons_src}
+         util/kshell.cpp
+         util/kshell.h
+diff --git a/external/minizip/CMakeLists.txt b/external/minizip/CMakeLists.txt
+index 239b990..af6f08f 100644
+--- a/external/minizip/CMakeLists.txt
++++ b/external/minizip/CMakeLists.txt
+@@ -43,6 +43,28 @@ elseif (APPLE)
+     set_target_properties(external_minizip PROPERTIES
+         IMPORTED_LOCATION ${libs_loc}/local/lib/libminizip.a
+     )
++elseif (DESKTOP_APP_OHOS)
++    set(minizip_loc ${CMAKE_SOURCE_DIR}/.build/build-deps-ohos/install)
++    set(minizip_library ${minizip_loc}/lib/libminizip.a)
++    if (NOT EXISTS ${minizip_library})
++        message(FATAL_ERROR "Could not find ${minizip_library}")
++    endif()
++    set(minizip_compat_include ${CMAKE_BINARY_DIR}/gen/minizip-compat/include)
++    file(MAKE_DIRECTORY ${minizip_compat_include}/minizip)
++    foreach (header crypt.h ioapi.h mztools.h unzip.h zip.h)
++        configure_file(
++            ${minizip_loc}/include/${header}
++            ${minizip_compat_include}/minizip/${header}
++            COPYONLY)
++    endforeach()
++    target_include_directories(external_minizip SYSTEM
++    INTERFACE
++        ${minizip_compat_include}
++        ${minizip_loc}/include
++    )
++    set_target_properties(external_minizip PROPERTIES
++        IMPORTED_LOCATION "${minizip_library}"
++    )
+ else()
+     find_library(DESKTOP_APP_MINIZIP_LIBRARIES libminizip.a REQUIRED)
+     set_target_properties(external_minizip PROPERTIES
+diff --git a/external/openal/CMakeLists.txt b/external/openal/CMakeLists.txt
+index a054a58..b5f1780 100644
+--- a/external/openal/CMakeLists.txt
++++ b/external/openal/CMakeLists.txt
+@@ -11,6 +11,18 @@ if (DESKTOP_APP_USE_PACKAGED OR LINUX)
+     find_package(OpenAL REQUIRED CONFIG)
+     target_link_libraries(external_openal INTERFACE OpenAL::OpenAL)
+     return()
++elseif (DESKTOP_APP_OHOS)
++    get_filename_component(desktop_app_root "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
++    set(openal_loc "${desktop_app_root}/.build/build-deps-ohos/install")
++    target_include_directories(external_openal SYSTEM
++    INTERFACE
++        ${openal_loc}/include
++        ${openal_loc}/include/AL
++    )
++    target_link_libraries(external_openal
++    INTERFACE
++        ${openal_loc}/lib/libopenal.a
++    )
+ elseif (WIN32)
+     target_include_directories(external_openal SYSTEM
+     INTERFACE
+diff --git a/external/openh264/CMakeLists.txt b/external/openh264/CMakeLists.txt
+index 0005f3e..ec7670d 100644
+--- a/external/openh264/CMakeLists.txt
++++ b/external/openh264/CMakeLists.txt
+@@ -37,6 +37,19 @@ elseif (APPLE)
+     set_target_properties(external_openh264 PROPERTIES
+         IMPORTED_LOCATION ${libs_loc}/local/lib/libopenh264.a
+     )
++elseif (DESKTOP_APP_OHOS)
++    set(openh264_loc ${CMAKE_SOURCE_DIR}/.build/build-deps-ohos/install)
++    set(openh264_library ${openh264_loc}/lib/libopenh264.a)
++    if (NOT EXISTS ${openh264_library})
++        message(FATAL_ERROR "Could not find ${openh264_library}")
++    endif()
++    target_include_directories(external_openh264 SYSTEM
++    INTERFACE
++        ${openh264_loc}/include
++    )
++    set_target_properties(external_openh264 PROPERTIES
++        IMPORTED_LOCATION "${openh264_library}"
++    )
+ else()
+     find_library(DESKTOP_APP_OPENH264_LIBRARIES libopenh264.a REQUIRED)
+     set_target_properties(external_openh264 PROPERTIES
+diff --git a/external/openssl/openssl_common/CMakeLists.txt b/external/openssl/openssl_common/CMakeLists.txt
+index 06e1d6d..dfa34df 100644
+--- a/external/openssl/openssl_common/CMakeLists.txt
++++ b/external/openssl/openssl_common/CMakeLists.txt
+@@ -7,7 +7,12 @@
+ add_library(external_openssl_common INTERFACE IMPORTED GLOBAL)
+ add_library(desktop-app::external_openssl_common ALIAS external_openssl_common)
+ 
+-if (NOT DESKTOP_APP_USE_PACKAGED AND NOT LINUX)
++if (DESKTOP_APP_OHOS)
++    target_include_directories(external_openssl_common SYSTEM
++    INTERFACE
++        ${CMAKE_SOURCE_DIR}/.build/build-deps-ohos/install/include
++    )
++elseif (NOT DESKTOP_APP_USE_PACKAGED AND NOT LINUX)
+     target_include_directories(external_openssl_common SYSTEM
+     INTERFACE
+         ${libs_loc}/openssl3/include
+diff --git a/external/openssl/openssl_crypto/CMakeLists.txt b/external/openssl/openssl_crypto/CMakeLists.txt
+index 450a2b6..7a54278 100644
+--- a/external/openssl/openssl_crypto/CMakeLists.txt
++++ b/external/openssl/openssl_crypto/CMakeLists.txt
+@@ -30,6 +30,14 @@ elseif (APPLE)
+     set_target_properties(external_openssl_crypto_bundled PROPERTIES
+         IMPORTED_LOCATION "${openssl_lib_loc}/libcrypto${CMAKE_STATIC_LIBRARY_SUFFIX}"
+     )
++elseif (DESKTOP_APP_OHOS)
++    set(crypto_library ${CMAKE_SOURCE_DIR}/.build/build-deps-ohos/install/lib/libcrypto.a)
++    if (NOT EXISTS ${crypto_library})
++        message(FATAL_ERROR "Could not find ${crypto_library}")
++    endif()
++    set_target_properties(external_openssl_crypto_bundled PROPERTIES
++        IMPORTED_LOCATION "${crypto_library}"
++    )
+ else()
+     find_library(DESKTOP_APP_CRYPTO_LIBRARIES libcrypto.a REQUIRED)
+     set_target_properties(external_openssl_crypto_bundled PROPERTIES
+diff --git a/external/openssl/openssl_ssl/CMakeLists.txt b/external/openssl/openssl_ssl/CMakeLists.txt
+index e6479f7..d2cedcd 100644
+--- a/external/openssl/openssl_ssl/CMakeLists.txt
++++ b/external/openssl/openssl_ssl/CMakeLists.txt
+@@ -30,6 +30,14 @@ elseif (APPLE)
+     set_target_properties(external_openssl_ssl_bundled PROPERTIES
+         IMPORTED_LOCATION "${openssl_lib_loc}/libssl${CMAKE_STATIC_LIBRARY_SUFFIX}"
+     )
++elseif (DESKTOP_APP_OHOS)
++    set(ssl_library ${CMAKE_SOURCE_DIR}/.build/build-deps-ohos/install/lib/libssl.a)
++    if (NOT EXISTS ${ssl_library})
++        message(FATAL_ERROR "Could not find ${ssl_library}")
++    endif()
++    set_target_properties(external_openssl_ssl_bundled PROPERTIES
++        IMPORTED_LOCATION "${ssl_library}"
++    )
+ else()
+     find_library(DESKTOP_APP_SSL_LIBRARIES libssl.a REQUIRED)
+     set_target_properties(external_openssl_ssl_bundled PROPERTIES
+diff --git a/external/opus/CMakeLists.txt b/external/opus/CMakeLists.txt
+index 3e26cc9..022b757 100644
+--- a/external/opus/CMakeLists.txt
++++ b/external/opus/CMakeLists.txt
+@@ -42,6 +42,19 @@ elseif (APPLE)
+     set_target_properties(external_opus PROPERTIES
+         IMPORTED_LOCATION ${libs_loc}/local/lib/libopus.a
+     )
++elseif (DESKTOP_APP_OHOS)
++    set(opus_loc ${CMAKE_SOURCE_DIR}/.build/build-deps-ohos/install)
++    set(opus_library ${opus_loc}/lib/libopus.a)
++    if (NOT EXISTS ${opus_library})
++        message(FATAL_ERROR "Could not find ${opus_library}")
++    endif()
++    target_include_directories(external_opus SYSTEM
++    INTERFACE
++        ${opus_loc}/include/opus
++    )
++    set_target_properties(external_opus PROPERTIES
++        IMPORTED_LOCATION "${opus_library}"
++    )
+ else()
+     target_include_directories(external_opus SYSTEM
+     INTERFACE
+diff --git a/external/qt/CMakeLists.txt b/external/qt/CMakeLists.txt
+index 9845f55..de17520 100644
+--- a/external/qt/CMakeLists.txt
++++ b/external/qt/CMakeLists.txt
+@@ -9,7 +9,7 @@ add_library(desktop-app::external_qt ALIAS external_qt)
+ 
+ add_subdirectory(qt_static_plugins)
+ 
+-if (DESKTOP_APP_USE_PACKAGED)
++if (DESKTOP_APP_USE_PACKAGED OR DESKTOP_APP_OHOS)
+     target_link_libraries(external_qt
+     INTERFACE
+         Qt::Core
+diff --git a/external/qt/package.cmake b/external/qt/package.cmake
+index 51de328..d64245e 100644
+--- a/external/qt/package.cmake
++++ b/external/qt/package.cmake
+@@ -11,7 +11,7 @@ if (NOT DESKTOP_APP_USE_PACKAGED)
+         set(qt_requested $ENV{QT} CACHE STRING "Qt version" FORCE)
+     endif()
+ 
+-    if (NOT LINUX AND NOT DEFINED qt_requested)
++    if (NOT LINUX AND NOT DESKTOP_APP_OHOS AND NOT DEFINED qt_requested)
+         message(FATAL_ERROR "Qt version is unknown, set `QT' environment variable")
+     endif()
+ 
+@@ -64,7 +64,7 @@ else()
+     endif()
+ endif()
+ 
+-if (NOT LINUX AND NOT DESKTOP_APP_USE_PACKAGED AND NOT qt_requested EQUAL QT_VERSION)
++if (NOT LINUX AND NOT DESKTOP_APP_OHOS AND NOT DESKTOP_APP_USE_PACKAGED AND NOT qt_requested EQUAL QT_VERSION)
+     message(FATAL_ERROR "Configured Qt version ${QT_VERSION} does not match requested version ${qt_requested}. Please reconfigure.")
+ endif()
+ 
+diff --git a/external/qt/qt_static_plugins/CMakeLists.txt b/external/qt/qt_static_plugins/CMakeLists.txt
+index 4d7d1c9..70c794b 100644
+--- a/external/qt/qt_static_plugins/CMakeLists.txt
++++ b/external/qt/qt_static_plugins/CMakeLists.txt
+@@ -18,13 +18,17 @@ PUBLIC
+     desktop-app::external_qt
+ )
+ 
+-if (DESKTOP_APP_USE_PACKAGED)
++if (DESKTOP_APP_USE_PACKAGED OR DESKTOP_APP_OHOS)
+     target_compile_definitions(external_qt_static_plugins
+     PRIVATE
+         QT_STATIC_PLUGINS_USE_PACKAGED
+     )
+ endif()
+ 
++if (DESKTOP_APP_OHOS)
++    return()
++endif()
++
+ if (DESKTOP_APP_DISABLE_QT_PLUGINS)
+     return()
+ endif()
+diff --git a/external/rnnoise/CMakeLists.txt b/external/rnnoise/CMakeLists.txt
+index a201e92..8da057a 100644
+--- a/external/rnnoise/CMakeLists.txt
++++ b/external/rnnoise/CMakeLists.txt
+@@ -37,6 +37,19 @@ elseif (APPLE)
+         IMPORTED_LOCATION "${rnnoise_lib_loc}/Release/librnnoise.a"
+         IMPORTED_LOCATION_DEBUG "${rnnoise_lib_loc}/Debug/librnnoise.a"
+     )
++elseif (DESKTOP_APP_OHOS)
++    set(rnnoise_loc ${CMAKE_SOURCE_DIR}/.build/build-deps-ohos/install)
++    set(rnnoise_library ${rnnoise_loc}/lib/librnnoise.a)
++    if (NOT EXISTS ${rnnoise_library})
++        message(FATAL_ERROR "Could not find ${rnnoise_library}")
++    endif()
++    target_include_directories(external_rnnoise SYSTEM
++    INTERFACE
++        ${rnnoise_loc}/include
++    )
++    set_target_properties(external_rnnoise PROPERTIES
++        IMPORTED_LOCATION "${rnnoise_library}"
++    )
+ else()
+     find_library(DESKTOP_APP_RNNOISE_LIBRARIES librnnoise.a REQUIRED)
+     set_target_properties(external_rnnoise PROPERTIES
+diff --git a/external/tde2e/CMakeLists.txt b/external/tde2e/CMakeLists.txt
+index b9f0dd5..98a6a99 100644
+--- a/external/tde2e/CMakeLists.txt
++++ b/external/tde2e/CMakeLists.txt
+@@ -13,6 +13,28 @@ if (DESKTOP_APP_USE_PACKAGED OR LINUX)
+     return()
+ endif()
+ 
++if (DESKTOP_APP_OHOS)
++    set(tde2e_loc ${CMAKE_SOURCE_DIR}/.build/build-deps-ohos/install)
++    set(tde2e_library ${tde2e_loc}/lib/libtde2e.a)
++    set(tdutils_library ${tde2e_loc}/lib/libtdutils.a)
++    if (NOT EXISTS ${tde2e_library})
++        message(FATAL_ERROR "Could not find ${tde2e_library}")
++    endif()
++    if (NOT EXISTS ${tdutils_library})
++        message(FATAL_ERROR "Could not find ${tdutils_library}")
++    endif()
++    target_include_directories(external_tde2e
++    INTERFACE
++        ${tde2e_loc}/include
++    )
++    target_link_libraries(external_tde2e
++    INTERFACE
++        ${tde2e_library}
++        ${tdutils_library}
++    )
++    return()
++endif()
++
+ set(tde2e_loc ${libs_loc}/tde2e)
+ set(tde2e_build_loc ${tde2e_loc}/out/$<IF:$<CONFIG:Debug>,Debug,Release>)
+ if (WIN32)
+diff --git a/external/vpx/CMakeLists.txt b/external/vpx/CMakeLists.txt
+index 099ca67..eb8d548 100644
+--- a/external/vpx/CMakeLists.txt
++++ b/external/vpx/CMakeLists.txt
+@@ -45,6 +45,19 @@ elseif (APPLE)
+     set_target_properties(external_vpx PROPERTIES
+         IMPORTED_LOCATION ${libs_loc}/local/lib/libvpx.a
+     )
++elseif (DESKTOP_APP_OHOS)
++    set(vpx_loc ${CMAKE_SOURCE_DIR}/.build/build-deps-ohos/install)
++    set(vpx_library ${vpx_loc}/lib/libvpx.a)
++    if (NOT EXISTS ${vpx_library})
++        message(FATAL_ERROR "Could not find ${vpx_library}")
++    endif()
++    target_include_directories(external_vpx SYSTEM
++    INTERFACE
++        ${vpx_loc}/include
++    )
++    set_target_properties(external_vpx PROPERTIES
++        IMPORTED_LOCATION "${vpx_library}"
++    )
+ else()
+     find_library(DESKTOP_APP_VPX_LIBRARIES libvpx.a REQUIRED)
+     set_target_properties(external_vpx PROPERTIES
+diff --git a/external/webrtc/CMakeLists.txt b/external/webrtc/CMakeLists.txt
+index c4a0530..5ca7762 100644
+--- a/external/webrtc/CMakeLists.txt
++++ b/external/webrtc/CMakeLists.txt
+@@ -7,6 +7,30 @@
+ add_library(external_webrtc INTERFACE IMPORTED GLOBAL)
+ add_library(desktop-app::external_webrtc ALIAS external_webrtc)
+ 
++if (DESKTOP_APP_OHOS)
++    get_filename_component(desktop_app_root "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
++    set(tg_owt_DIR "${desktop_app_root}/.build/build-deps-ohos/install/lib/cmake/tg_owt")
++    find_package(tg_owt REQUIRED)
++    target_compile_definitions(external_webrtc
++    INTERFACE
++        ABSL_ALLOCATOR_NOTHROW=1
++    )
++    target_link_libraries(external_webrtc
++    INTERFACE
++        tg_owt::tg_owt
++        $<LINK_ONLY:desktop-app::external_openssl>
++        $<LINK_ONLY:desktop-app::external_jpeg>
++        $<TARGET_FILE:desktop-app::external_jpeg>
++        $<LINK_ONLY:desktop-app::external_openh264>
++        $<TARGET_FILE:desktop-app::external_openh264>
++        $<LINK_ONLY:desktop-app::external_opus>
++        $<TARGET_FILE:desktop-app::external_opus>
++        $<LINK_ONLY:desktop-app::external_vpx>
++        $<TARGET_FILE:desktop-app::external_vpx>
++    )
++    return()
++endif()
++
+ if (DESKTOP_APP_USE_PACKAGED OR LINUX)
+     find_package(tg_owt REQUIRED)
+     target_link_libraries(external_webrtc INTERFACE tg_owt::tg_owt)
+diff --git a/external/zlib/CMakeLists.txt b/external/zlib/CMakeLists.txt
+index a5e31c9..174bb4e 100644
+--- a/external/zlib/CMakeLists.txt
++++ b/external/zlib/CMakeLists.txt
+@@ -28,6 +28,19 @@ elseif (APPLE)
+     set_target_properties(external_zlib PROPERTIES
+         IMPORTED_LOCATION ${libs_loc}/local/lib/libz.a
+     )
++elseif (DESKTOP_APP_OHOS)
++    set(zlib_loc ${CMAKE_SOURCE_DIR}/.build/build-deps-ohos/install)
++    set(zlib_library ${zlib_loc}/lib/libz.a)
++    if (NOT EXISTS ${zlib_library})
++        message(FATAL_ERROR "Could not find ${zlib_library}")
++    endif()
++    target_include_directories(external_zlib SYSTEM
++    INTERFACE
++        ${zlib_loc}/include
++    )
++    set_target_properties(external_zlib PROPERTIES
++        IMPORTED_LOCATION "${zlib_library}"
++    )
+ else()
+     find_library(DESKTOP_APP_ZLIB_LIBRARIES libz.a REQUIRED)
+     set_target_properties(external_zlib PROPERTIES
+diff --git a/nice_target_sources.cmake b/nice_target_sources.cmake
+index aa24595..f76acb7 100644
+--- a/nice_target_sources.cmake
++++ b/nice_target_sources.cmake
+@@ -12,6 +12,7 @@ function(nice_target_sources target_name src_loc)
+     set(not_win_sources "")
+     set(not_mac_sources "")
+     set(not_linux_sources "")
++    set(not_ohos_sources "")
+     foreach (entry ${ARGN})
+         if (${entry} STREQUAL "PRIVATE" OR ${entry} STREQUAL "PUBLIC" OR ${entry} STREQUAL "INTERFACE")
+             set(writing_now ${entry})
+@@ -20,12 +21,18 @@ function(nice_target_sources target_name src_loc)
+             if (${entry} MATCHES "(^|/)win/" OR ${entry} MATCHES "(^|/)winrc/" OR ${entry} MATCHES "(^|/)windows/" OR ${entry} MATCHES "[_\\/]win\\.")
+                 list(APPEND not_mac_sources ${full_name})
+                 list(APPEND not_linux_sources ${full_name})
++                list(APPEND not_ohos_sources ${full_name})
+             elseif (${entry} MATCHES "(^|/)mac/" OR ${entry} MATCHES "(^|/)darwin/" OR ${entry} MATCHES "(^|/)osx/" OR ${entry} MATCHES "[_\\/]mac\\." OR ${entry} MATCHES "[_\\/]darwin\\." OR ${entry} MATCHES "[_\\/]osx\\.")
+                 list(APPEND not_win_sources ${full_name})
+                 list(APPEND not_linux_sources ${full_name})
++                list(APPEND not_ohos_sources ${full_name})
+             elseif (${entry} MATCHES "(^|/)linux/" OR ${entry} MATCHES "[_\\/]linux\\.")
+                 list(APPEND not_win_sources ${full_name})
+                 list(APPEND not_mac_sources ${full_name})
++            elseif (${entry} MATCHES "(^|/)ohos/" OR ${entry} MATCHES "[_\\/]ohos\\.")
++                list(APPEND not_win_sources ${full_name})
++                list(APPEND not_mac_sources ${full_name})
++                list(APPEND not_linux_sources ${full_name})
+             elseif (${entry} MATCHES "(^|/)posix/" OR ${entry} MATCHES "[_\\/]posix\\.")
+                 list(APPEND not_win_sources ${full_name})
+             endif()
+@@ -61,6 +68,9 @@ function(nice_target_sources target_name src_loc)
+     elseif (APPLE)
+         set_source_files_properties(${not_mac_sources} PROPERTIES HEADER_FILE_ONLY TRUE)
+         set_source_files_properties(${not_mac_sources} PROPERTIES SKIP_AUTOGEN TRUE)
++    elseif (DESKTOP_APP_OHOS)
++        set_source_files_properties(${not_ohos_sources} PROPERTIES HEADER_FILE_ONLY TRUE)
++        set_source_files_properties(${not_ohos_sources} PROPERTIES SKIP_AUTOGEN TRUE)
+     elseif (LINUX)
+         set_source_files_properties(${not_linux_sources} PROPERTIES HEADER_FILE_ONLY TRUE)
+         set_source_files_properties(${not_linux_sources} PROPERTIES SKIP_AUTOGEN TRUE)
+diff --git a/options.cmake b/options.cmake
+index 775c8e6..05d470f 100644
+--- a/options.cmake
++++ b/options.cmake
+@@ -22,11 +22,21 @@ if (DESKTOP_APP_DISABLE_X11_INTEGRATION)
+     )
+ endif()
+ 
++if (DESKTOP_APP_OHOS)
++    set(DESKTOP_APP_DISABLE_X11_INTEGRATION ON CACHE BOOL "" FORCE)
++    target_compile_definitions(common_options
++    INTERFACE
++        DESKTOP_APP_OHOS
++        DESKTOP_APP_DISABLE_X11_INTEGRATION
++        DESKTOP_APP_DISABLE_LINUX_DESKTOP_INTEGRATION
++    )
++endif()
++
+ if (WIN32)
+     include(cmake/options_win.cmake)
+ elseif (APPLE)
+     include(cmake/options_mac.cmake)
+-elseif (LINUX)
++elseif (LINUX OR DESKTOP_APP_OHOS)
+     include(cmake/options_linux.cmake)
+ else()
+     message(FATAL_ERROR "Unknown platform type")
+diff --git a/validate_special_target.cmake b/validate_special_target.cmake
+index 57e0950..7cfa0e9 100644
+--- a/validate_special_target.cmake
++++ b/validate_special_target.cmake
+@@ -8,11 +8,20 @@ include(CMakeDependentOption)
+ 
+ set(DESKTOP_APP_SPECIAL_TARGET "" CACHE STRING "Use special platform target, like 'macstore' for Mac App Store.")
+ 
++if (CMAKE_SYSTEM_NAME STREQUAL "OHOS"
++    OR OHOS
++    OR DESKTOP_APP_SPECIAL_TARGET STREQUAL "ohos")
++    set(DESKTOP_APP_OHOS 1 CACHE BOOL "Build for HarmonyOS / OHOS." FORCE)
++endif()
++
+ get_filename_component(libs_loc "../Libraries" REALPATH)
+ set(libs_loc_exists 0)
+ if (EXISTS ${libs_loc})
+     set(libs_loc_exists 1)
+ endif()
++if (DESKTOP_APP_OHOS)
++    set(libs_loc_exists 1)
++endif()
+ cmake_dependent_option(DESKTOP_APP_USE_PACKAGED "Find libraries using CMake instead of exact paths." OFF libs_loc_exists ON)
+ 
+ function(report_bad_special_target)
+@@ -44,6 +53,11 @@ elseif (APPLE)
+         AND NOT DESKTOP_APP_SPECIAL_TARGET STREQUAL "mac")
+         report_bad_special_target()
+     endif()
++elseif (DESKTOP_APP_OHOS)
++    if (NOT DESKTOP_APP_SPECIAL_TARGET STREQUAL ""
++        AND NOT DESKTOP_APP_SPECIAL_TARGET STREQUAL "ohos")
++        report_bad_special_target()
++    endif()
+ else()
+     set(LINUX 1)
+     if (NOT DESKTOP_APP_SPECIAL_TARGET STREQUAL "linux")
+diff --git a/variables.cmake b/variables.cmake
+index d5ee027..e752c7d 100644
+--- a/variables.cmake
++++ b/variables.cmake
+@@ -33,6 +33,7 @@ option(DESKTOP_APP_TEST_APPS "Build test apps, development only." OFF)
+ option(DESKTOP_APP_LOTTIE_DISABLE_RECOLORING "Disable recoloring of lottie animations." OFF)
+ option(DESKTOP_APP_LOTTIE_USE_CACHE "Use caching in lottie animations." ON)
+ cmake_dependent_option(DESKTOP_APP_DISABLE_X11_INTEGRATION "Disable all code for X11 integration." OFF LINUX ON)
++cmake_dependent_option(DESKTOP_APP_DISABLE_LINUX_DESKTOP_INTEGRATION "Disable Linux desktop integration code." ON DESKTOP_APP_OHOS OFF)
+ cmake_dependent_option(DESKTOP_APP_USE_ALLOCATION_TRACER "Use simple allocation tracer." OFF LINUX OFF)
+ option(DESKTOP_APP_USE_PACKAGED_FONTS "Use preinstalled fonts instead of bundled patched ones." OFF)
+ option(DESKTOP_APP_USE_PACKAGED_RLOTTIE "Find rlottie using CMake instead of bundled patched one." OFF)
+@@ -53,13 +54,14 @@ endif()
+ 
+ set(add_hunspell_library 0)
+ if (WIN32
+-  OR (LINUX AND NOT DESKTOP_APP_USE_ENCHANT)
++  OR ((LINUX OR DESKTOP_APP_OHOS) AND NOT DESKTOP_APP_USE_ENCHANT)
+   OR DESKTOP_APP_USE_HUNSPELL_ONLY)
+     set(add_hunspell_library 1)
+ endif()
+ 
+ set(add_cld3_library 0)
+-if (LINUX OR DESKTOP_APP_USE_CLD3)
++if (((LINUX OR DESKTOP_APP_OHOS) AND NOT DESKTOP_APP_USE_HUNSPELL_ONLY)
++  OR DESKTOP_APP_USE_CLD3)
+     set(add_cld3_library 1)
+ endif()
+ 
+-- 
+2.55.0
+

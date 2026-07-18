@@ -1,0 +1,264 @@
+From 20a89f9fa8adbdbc3c67537664928b63425516d1 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Sat, 18 Jul 2026 21:54:52 +0800
+Subject: [PATCH] Add OHOS WebRTC platform stub
+
+---
+ CMakeLists.txt                                | 32 +++++++-
+ .../platform/ohos/webrtc_environment_ohos.cpp | 74 +++++++++++++++++++
+ .../platform/ohos/webrtc_environment_ohos.h   | 41 ++++++++++
+ webrtc/webrtc_create_adm.cpp                  |  6 ++
+ webrtc/webrtc_environment.cpp                 |  6 ++
+ 5 files changed, 158 insertions(+), 1 deletion(-)
+ create mode 100644 webrtc/platform/ohos/webrtc_environment_ohos.cpp
+ create mode 100644 webrtc/platform/ohos/webrtc_environment_ohos.h
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index d3c786b..603b4bd 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -48,6 +48,8 @@ PRIVATE
+     webrtc/platform/mac/webrtc_loopback_adm_mac.mm
+     webrtc/platform/mac/webrtc_system_audio_capture_mac.h
+     webrtc/platform/mac/webrtc_system_audio_capture_mac.mm
++    webrtc/platform/ohos/webrtc_environment_ohos.cpp
++    webrtc/platform/ohos/webrtc_environment_ohos.h
+     webrtc/platform/win/webrtc_environment_win.cpp
+     webrtc/platform/win/webrtc_environment_win.h
+     webrtc/platform/win/webrtc_loopback_adm_win.cpp
+@@ -74,6 +76,28 @@ elseif (LINUX)
+     )
+ endif()
+ 
++if (DESKTOP_APP_OHOS)
++    remove_target_sources(lib_webrtc ${src_loc}
++        webrtc/details/webrtc_environment_openal.cpp
++        webrtc/details/webrtc_environment_openal.h
++        webrtc/details/webrtc_openal_adm.cpp
++        webrtc/details/webrtc_openal_adm.h
++        webrtc/platform/linux/webrtc_environment_linux.cpp
++        webrtc/platform/linux/webrtc_environment_linux.h
++        webrtc/platform/linux/webrtc_loopback_adm_linux.cpp
++        webrtc/platform/linux/webrtc_loopback_adm_linux.h
++        webrtc/platform/linux/webrtc_loopback_capture_linux.cpp
++        webrtc/platform/linux/webrtc_loopback_capture_linux.h
++        webrtc/platform/linux/webrtc_system_audio_capture_linux.cpp
++        webrtc/platform/linux/webrtc_system_audio_capture_linux.h
++    )
++else()
++    remove_target_sources(lib_webrtc ${src_loc}
++        webrtc/platform/ohos/webrtc_environment_ohos.cpp
++        webrtc/platform/ohos/webrtc_environment_ohos.h
++    )
++endif()
++
+ target_include_directories(lib_webrtc
+ PUBLIC
+     ${src_loc}
+@@ -84,11 +108,17 @@ PUBLIC
+     desktop-app::lib_base
+     desktop-app::lib_ffmpeg
+     desktop-app::external_qt
+-    desktop-app::external_openal
+ PRIVATE
+     desktop-app::external_webrtc
+ )
+ 
++if (NOT DESKTOP_APP_OHOS)
++    target_link_libraries(lib_webrtc
++    PUBLIC
++        desktop-app::external_openal
++    )
++endif()
++
+ if (APPLE)
+     target_link_libraries(lib_webrtc
+     PRIVATE
+diff --git a/webrtc/platform/ohos/webrtc_environment_ohos.cpp b/webrtc/platform/ohos/webrtc_environment_ohos.cpp
+new file mode 100644
+index 0000000..a4c26ad
+--- /dev/null
++++ b/webrtc/platform/ohos/webrtc_environment_ohos.cpp
+@@ -0,0 +1,74 @@
++// This file is part of Desktop App Toolkit,
++// a set of libraries for developing nice desktop applications.
++//
++// For license and copyright information please follow this link:
++// https://github.com/desktop-app/legal/blob/master/LEGAL
++//
++#include "webrtc/platform/ohos/webrtc_environment_ohos.h"
++
++namespace Webrtc::Platform {
++
++EnvironmentOhos::EnvironmentOhos(not_null<EnvironmentDelegate*> delegate)
++: _cameraFallback(delegate) {
++}
++
++EnvironmentOhos::~EnvironmentOhos() = default;
++
++QString EnvironmentOhos::defaultId(DeviceType type) {
++	return (type == DeviceType::Camera)
++		? _cameraFallback.defaultId(type)
++		: QString();
++}
++
++DeviceInfo EnvironmentOhos::device(DeviceType type, const QString &id) {
++	return (type == DeviceType::Camera)
++		? _cameraFallback.device(type, id)
++		: DeviceInfo();
++}
++
++std::vector<DeviceInfo> EnvironmentOhos::devices(DeviceType type) {
++	return (type == DeviceType::Camera)
++		? _cameraFallback.devices(type)
++		: std::vector<DeviceInfo>();
++}
++
++bool EnvironmentOhos::refreshFullListOnChange(DeviceType type) {
++	return (type == DeviceType::Camera)
++		? _cameraFallback.refreshFullListOnChange(type)
++		: false;
++}
++
++bool EnvironmentOhos::desktopCaptureAllowed() const {
++	return false;
++}
++
++std::optional<QString> EnvironmentOhos::uniqueDesktopCaptureSource() const {
++	return std::nullopt;
++}
++
++void EnvironmentOhos::defaultIdRequested(DeviceType type) {
++	if (type == DeviceType::Camera) {
++		_cameraFallback.defaultIdRequested(type);
++	}
++}
++
++void EnvironmentOhos::devicesRequested(DeviceType type) {
++	if (type == DeviceType::Camera) {
++		_cameraFallback.devicesRequested(type);
++	}
++}
++
++DeviceResolvedId EnvironmentOhos::threadSafeResolveId(
++		const DeviceResolvedId &lastResolvedId,
++		const QString &savedId) {
++	return (lastResolvedId.type == DeviceType::Camera)
++		? _cameraFallback.threadSafeResolveId(lastResolvedId, savedId)
++		: lastResolvedId;
++}
++
++std::unique_ptr<Environment> CreateEnvironment(
++		not_null<EnvironmentDelegate*> delegate) {
++	return std::make_unique<EnvironmentOhos>(delegate);
++}
++
++} // namespace Webrtc::Platform
+diff --git a/webrtc/platform/ohos/webrtc_environment_ohos.h b/webrtc/platform/ohos/webrtc_environment_ohos.h
+new file mode 100644
+index 0000000..19f39ea
+--- /dev/null
++++ b/webrtc/platform/ohos/webrtc_environment_ohos.h
+@@ -0,0 +1,41 @@
++// This file is part of Desktop App Toolkit,
++// a set of libraries for developing nice desktop applications.
++//
++// For license and copyright information please follow this link:
++// https://github.com/desktop-app/legal/blob/master/LEGAL
++//
++#pragma once
++
++#include "webrtc/platform/webrtc_platform_environment.h"
++
++#include "webrtc/details/webrtc_environment_video_capture.h"
++
++namespace Webrtc::Platform {
++
++class EnvironmentOhos final : public Environment {
++public:
++	explicit EnvironmentOhos(not_null<EnvironmentDelegate*> delegate);
++	~EnvironmentOhos();
++
++	QString defaultId(DeviceType type) override;
++	DeviceInfo device(DeviceType type, const QString &id) override;
++
++	std::vector<DeviceInfo> devices(DeviceType type) override;
++	bool refreshFullListOnChange(DeviceType type) override;
++
++	bool desktopCaptureAllowed() const override;
++	std::optional<QString> uniqueDesktopCaptureSource() const override;
++
++	void defaultIdRequested(DeviceType type) override;
++	void devicesRequested(DeviceType type) override;
++
++	DeviceResolvedId threadSafeResolveId(
++		const DeviceResolvedId &lastResolvedId,
++		const QString &savedId) override;
++
++private:
++	details::EnvironmentVideoCapture _cameraFallback;
++
++};
++
++} // namespace Webrtc::Platform
+diff --git a/webrtc/webrtc_create_adm.cpp b/webrtc/webrtc_create_adm.cpp
+index 8a087fb..55d70f3 100644
+--- a/webrtc/webrtc_create_adm.cpp
++++ b/webrtc/webrtc_create_adm.cpp
+@@ -6,7 +6,9 @@
+ //
+ #include "webrtc/webrtc_create_adm.h"
+ 
++#ifndef DESKTOP_APP_OHOS
+ #include "webrtc/details/webrtc_openal_adm.h"
++#endif // DESKTOP_APP_OHOS
+ 
+ #include <api/make_ref_counted.h>
+ #include <modules/audio_device/include/audio_device_factory.h>
+@@ -24,12 +26,16 @@ namespace Webrtc {
+ rtc::scoped_refptr<webrtc::AudioDeviceModule> CreateAudioDeviceModule(
+ 		webrtc::TaskQueueFactory *factory,
+ 		Fn<void(Fn<void(DeviceResolvedId)>)> saveSetDeviceIdCallback) {
++#ifdef DESKTOP_APP_OHOS
++	return nullptr;
++#else // DESKTOP_APP_OHOS
+ 	auto result = rtc::make_ref_counted<details::AudioDeviceOpenAL>(factory);
+ 	if (!result || result->Init() != 0) {
+ 		return nullptr;
+ 	}
+ 	saveSetDeviceIdCallback(result->setDeviceIdCallback());
+ 	return result;
++#endif // DESKTOP_APP_OHOS
+ }
+ 
+ auto AudioDeviceModuleCreator(
+diff --git a/webrtc/webrtc_environment.cpp b/webrtc/webrtc_environment.cpp
+index a1cd3d9..b71ea51 100644
+--- a/webrtc/webrtc_environment.cpp
++++ b/webrtc/webrtc_environment.cpp
+@@ -8,7 +8,9 @@
+ 
+ #include "base/debug_log.h"
+ #include "webrtc/platform/webrtc_platform_environment.h"
++#ifndef DESKTOP_APP_OHOS
+ #include "webrtc/details/webrtc_environment_openal.h"
++#endif // DESKTOP_APP_OHOS
+ #include "webrtc/details/webrtc_environment_video_capture.h"
+ 
+ #ifdef WEBRTC_MAC
+@@ -186,8 +188,12 @@ void Environment::refreshRecordAvailability() {
+ 	const auto strong = static_cast<base::has_weak_ptr*>(this);
+ 	const auto weak = base::make_weak(strong);
+ 	crl::async([weak] {
++#ifdef DESKTOP_APP_OHOS
++		const auto audio = QString();
++#else // DESKTOP_APP_OHOS
+ 		const auto type = DeviceType::Capture;
+ 		const auto audio = details::EnvironmentOpenAL::DefaultId(type);
++#endif // DESKTOP_APP_OHOS
+ #ifdef WEBRTC_MAC
+ 		const auto vtype = DeviceType::Camera;
+ 		const auto video = Platform::EnvironmentMac::DefaultId(vtype);
+-- 
+2.55.0
+

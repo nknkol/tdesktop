@@ -1,0 +1,256 @@
+From 946a9f7654ced31c5d30e0d3c615b68206e797a9 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Sat, 18 Jul 2026 21:53:57 +0800
+Subject: [PATCH] Add libc++ compatibility shims
+
+---
+ include/stop_token                        | 114 ++++++++++++++++++++++
+ include/tmc/detail/compat.hpp             |  49 ++++++++++
+ include/tmc/detail/concepts_work_item.hpp |   2 +-
+ include/tmc/detail/thread_layout.ipp      |   4 +
+ include/tmc/sync.hpp                      |   6 +-
+ 5 files changed, 171 insertions(+), 4 deletions(-)
+ create mode 100644 include/stop_token
+
+diff --git a/include/stop_token b/include/stop_token
+new file mode 100644
+index 0000000..e821714
+--- /dev/null
++++ b/include/stop_token
+@@ -0,0 +1,114 @@
++#pragma once
++
++#include <atomic>
++#include <functional>
++#include <memory>
++#include <thread>
++#include <type_traits>
++#include <utility>
++
++namespace std {
++
++class stop_token {
++public:
++  stop_token() = default;
++
++  bool stop_requested() const noexcept {
++    return state_ && state_->requested.load(memory_order_acquire);
++  }
++
++private:
++  struct state {
++    atomic<bool> requested = false;
++  };
++
++  explicit stop_token(shared_ptr<state> state) : state_(std::move(state)) {
++  }
++
++  shared_ptr<state> state_;
++
++  friend class stop_source;
++  friend class jthread;
++};
++
++class stop_source {
++public:
++  stop_source() : state_(make_shared<stop_token::state>()) {
++  }
++
++  stop_token get_token() const noexcept {
++    return stop_token(state_);
++  }
++
++  bool request_stop() noexcept {
++    auto expected = false;
++    return state_ && state_->requested.compare_exchange_strong(
++      expected,
++      true,
++      memory_order_acq_rel
++    );
++  }
++
++private:
++  shared_ptr<stop_token::state> state_;
++};
++
++class jthread {
++public:
++  jthread() noexcept = default;
++
++  template <class Fn, class... Args>
++  explicit jthread(Fn &&fn, Args &&...args)
++  : source_() {
++    auto token = source_.get_token();
++    if constexpr (is_invocable_v<decay_t<Fn>, stop_token, decay_t<Args>...>) {
++      thread_ = thread(
++        std::forward<Fn>(fn),
++        token,
++        std::forward<Args>(args)...);
++    } else {
++      thread_ = thread(std::forward<Fn>(fn), std::forward<Args>(args)...);
++    }
++  }
++
++  jthread(jthread &&other) noexcept = default;
++
++  jthread &operator=(jthread &&other) noexcept {
++    if (joinable()) {
++      request_stop();
++      join();
++    }
++    thread_ = std::move(other.thread_);
++    source_ = std::move(other.source_);
++    return *this;
++  }
++
++  ~jthread() {
++    if (joinable()) {
++      request_stop();
++      join();
++    }
++  }
++
++  bool joinable() const noexcept {
++    return thread_.joinable();
++  }
++
++  void join() {
++    thread_.join();
++  }
++
++  bool request_stop() noexcept {
++    return source_.request_stop();
++  }
++
++  stop_source get_stop_source() noexcept {
++    return source_;
++  }
++
++private:
++  thread thread_;
++  stop_source source_;
++};
++
++} // namespace std
+diff --git a/include/tmc/detail/compat.hpp b/include/tmc/detail/compat.hpp
+index 39bab94..6c462fe 100644
+--- a/include/tmc/detail/compat.hpp
++++ b/include/tmc/detail/compat.hpp
+@@ -9,6 +9,55 @@
+ #include <cstddef>
+ #include <cstdint>
+ 
++#if !defined(__cpp_lib_atomic_ref)
++namespace std {
++template <typename T>
++class atomic_ref {
++public:
++  explicit atomic_ref(T& value) noexcept : value_(&value) {
++  }
++
++  void store(T desired, memory_order order = memory_order_seq_cst) const noexcept {
++    __atomic_store(value_, &desired, static_cast<int>(order));
++  }
++
++  T load(memory_order order = memory_order_seq_cst) const noexcept {
++    T result;
++    __atomic_load(value_, &result, static_cast<int>(order));
++    return result;
++  }
++
++  bool compare_exchange_strong(
++    T& expected,
++    T desired,
++    memory_order success,
++    memory_order failure) const noexcept {
++    return __atomic_compare_exchange(
++      value_,
++      &expected,
++      &desired,
++      false,
++      static_cast<int>(success),
++      static_cast<int>(failure));
++  }
++
++  bool compare_exchange_strong(
++    T& expected,
++    T desired,
++    memory_order order = memory_order_seq_cst) const noexcept {
++    return compare_exchange_strong(expected, desired, order, order);
++  }
++
++  T fetch_sub(T arg, memory_order order = memory_order_seq_cst) const noexcept {
++    return __atomic_fetch_sub(value_, arg, static_cast<int>(order));
++  }
++
++private:
++  T* value_;
++};
++} // namespace std
++#endif
++
+ #if defined(_MSC_VER)
+ 
+ #ifdef __has_cpp_attribute
+diff --git a/include/tmc/detail/concepts_work_item.hpp b/include/tmc/detail/concepts_work_item.hpp
+index 1609b84..5265492 100644
+--- a/include/tmc/detail/concepts_work_item.hpp
++++ b/include/tmc/detail/concepts_work_item.hpp
+@@ -120,7 +120,7 @@ template <typename T> struct executable_traits {
+ 
+ /// Makes a task<Result> from a task<Result> or a Result(void)
+ /// functor.
+-template <typename Original, typename Result = Original::result_type>
++template <typename Original, typename Result = typename Original::result_type>
+   requires(is_task_result<Original, Result>)
+ task<Result> into_task(Original Task) noexcept {
+   return Task;
+diff --git a/include/tmc/detail/thread_layout.ipp b/include/tmc/detail/thread_layout.ipp
+index 4c62129..dcdec62 100644
+--- a/include/tmc/detail/thread_layout.ipp
++++ b/include/tmc/detail/thread_layout.ipp
+@@ -33,6 +33,10 @@ namespace tmc {
+ namespace detail {
+ 
+ struct SubdivideNode {
++  SubdivideNode(size_t lowIdx, size_t highIdx, size_t min, size_t max)
++  : lowIdx(lowIdx), highIdx(highIdx), min(min), max(max) {
++  }
++
+   size_t lowIdx;
+   size_t highIdx;
+   size_t min; // inclusive
+diff --git a/include/tmc/sync.hpp b/include/tmc/sync.hpp
+index 58be6b4..9d8e57d 100644
+--- a/include/tmc/sync.hpp
++++ b/include/tmc/sync.hpp
+@@ -311,7 +311,7 @@ template <
+ /// preallocate a result array and capture a reference to it in your tasks.
+ template <
+   typename E, typename TaskRange,
+-  typename TaskIter = tmc::detail::range_iter<TaskRange>::type,
++  typename TaskIter = typename tmc::detail::range_iter<TaskRange>::type,
+   typename Task = std::iter_value_t<TaskIter>>
+ [[nodiscard]] std::future<void> post_bulk_waitable(
+   E&& Executor, TaskRange&& Range, size_t Priority = 0,
+@@ -446,7 +446,7 @@ template <
+ /// preallocate a result array and capture a reference to it in your tasks.
+ template <
+   typename E, typename FuncRange,
+-  typename FuncIter = tmc::detail::range_iter<FuncRange>::type,
++  typename FuncIter = typename tmc::detail::range_iter<FuncRange>::type,
+   typename Functor = std::iter_value_t<FuncIter>>
+ [[nodiscard]] std::future<void> post_bulk_waitable(
+   E&& Executor, FuncRange&& Range, size_t Priority = 0,
+@@ -541,7 +541,7 @@ void post_bulk(
+ /// priority `Priority`.
+ template <
+   typename E, typename WorkItemRange,
+-  typename Iter = tmc::detail::range_iter<WorkItemRange>::type,
++  typename Iter = typename tmc::detail::range_iter<WorkItemRange>::type,
+   typename TaskOrFunc = std::iter_value_t<Iter>>
+ void post_bulk(
+   E&& Executor, WorkItemRange&& Range, size_t Priority = 0,
+-- 
+2.55.0
+

@@ -26,6 +26,8 @@ and replayed by the scripts.
 Pinned Qt source versions live in `scripts/harmony/qt-sources.env`.
 The pinned `node-addon-api` package version lives in
 `scripts/harmony/node-addon-api.env`.
+Telegram submodule changes are stored as patch series under
+`patches/submodules/` and replayed against upstream submodule checkouts.
 
 ## Dependency Boundaries
 
@@ -76,6 +78,12 @@ Install the pinned header package under `.build` with:
 
 ```bash
 ./harmony.sh node-addon-api
+```
+
+Apply Telegram submodule patch sets before configuring Telegram:
+
+```bash
+./harmony.sh submodule-patches
 ```
 
 The source-built development dependency set currently includes:

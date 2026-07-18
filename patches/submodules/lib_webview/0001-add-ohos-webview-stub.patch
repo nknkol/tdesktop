@@ -1,0 +1,89 @@
+From 688aa967123c3089bd45cfdf18a75a94798dca69 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Sat, 18 Jul 2026 21:54:57 +0800
+Subject: [PATCH] Add OHOS webview stub
+
+---
+ CMakeLists.txt                         | 17 +++++++++++++
+ webview/platform/ohos/webview_ohos.cpp | 34 ++++++++++++++++++++++++++
+ 2 files changed, 51 insertions(+)
+ create mode 100644 webview/platform/ohos/webview_ohos.cpp
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 4b94509..cfe6343 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -36,6 +36,8 @@ PRIVATE
+     webview/platform/linux/webview_linux_webkitgtk.cpp
+     webview/platform/linux/webview_linux_webkitgtk.h
+ 
++    webview/platform/ohos/webview_ohos.cpp
++
+     webview/platform/win/webview_win.cpp
+     webview/platform/win/webview_win.h
+     webview/platform/win/webview_windows_data_stream.cpp
+@@ -57,6 +59,21 @@ PUBLIC
+     desktop-app::lib_base
+ )
+ 
++if (DESKTOP_APP_OHOS)
++    remove_target_sources(lib_webview ${src_loc}
++        webview/platform/linux/webview_linux.cpp
++        webview/platform/linux/webview_linux.h
++        webview/platform/linux/webview_linux_compositor.cpp
++        webview/platform/linux/webview_linux_compositor.h
++        webview/platform/linux/webview_linux_http_server.cpp
++        webview/platform/linux/webview_linux_http_server.h
++        webview/platform/linux/webview_linux_webkitgtk.cpp
++        webview/platform/linux/webview_linux_webkitgtk.h
++        webview/platform/linux/webview_linux_webkitgtk_library.cpp
++        webview/platform/linux/webview_linux_webkitgtk_library.h
++    )
++endif()
++
+ if (WIN32)
+     nuget_add_webview(lib_webview)
+ elseif (LINUX)
+diff --git a/webview/platform/ohos/webview_ohos.cpp b/webview/platform/ohos/webview_ohos.cpp
+new file mode 100644
+index 0000000..f81a943
+--- /dev/null
++++ b/webview/platform/ohos/webview_ohos.cpp
+@@ -0,0 +1,34 @@
++// This file is part of Desktop App Toolkit,
++// a set of libraries for developing nice desktop applications.
++//
++// For license and copyright information please follow this link:
++// https://github.com/desktop-app/legal/blob/master/LEGAL
++//
++#include "webview/webview_interface.h"
++
++namespace Webview {
++
++Available Availability() {
++	return Available{ .error = Available::Error::NoWebKitGTK };
++}
++
++bool SupportsEmbedAfterCreate() {
++	return false;
++}
++
++bool SeparateStorageIdSupported() {
++	return false;
++}
++
++std::unique_ptr<Interface> CreateInstance(Config config) {
++	return nullptr;
++}
++
++std::string GenerateStorageToken() {
++	return std::string();
++}
++
++void ClearStorageDataByToken(const std::string &token) {
++}
++
++} // namespace Webview
+-- 
+2.55.0
+

@@ -10,6 +10,7 @@ usage() {
 		'' \
 		'Commands:' \
 		'  qt-init        Clone/update pinned Qt source checkouts and apply Qt patches.' \
+		'  submodule-patches Apply HarmonyOS patches to checked-out submodules.' \
 		'  node-addon-api Install pinned node-addon-api headers under .build/.' \
 		'  runtime-deps   Build source runtime libraries.' \
 		'  deps           Build source development dependencies.' \
@@ -18,7 +19,7 @@ usage() {
 		'  tdesktop       Configure/build Telegram target.' \
 		'  stage          Stage native libraries into harmonyos/.' \
 		'  hap-project    Refresh Qt-generated scratch project in .build/harmonyos-generated.' \
-		'  all            Run qt-init, node-addon-api, runtime-deps, deps, qt, qt-addons, tdesktop, stage.'
+		'  all            Run qt-init, submodule-patches, node-addon-api, runtime-deps, deps, qt, qt-addons, tdesktop, stage.'
 }
 
 command="${1:-}"
@@ -29,6 +30,9 @@ fi
 case "$command" in
 qt-init)
 	exec "$SCRIPT_DIR/init-qt-harmony.sh" "$@"
+	;;
+submodule-patches)
+	exec "$SCRIPT_DIR/apply-submodule-patches-harmony.sh" "$@"
 	;;
 node-addon-api)
 	exec "$SCRIPT_DIR/init-node-addon-api-harmony.sh" "$@"
@@ -60,6 +64,7 @@ all)
 		exit 1
 	fi
 	"$SCRIPT_DIR/init-qt-harmony.sh"
+	"$SCRIPT_DIR/apply-submodule-patches-harmony.sh"
 	"$SCRIPT_DIR/init-node-addon-api-harmony.sh"
 	"$SCRIPT_DIR/build-runtime-deps-harmony.sh" "$@"
 	"$SCRIPT_DIR/build-deps-harmony.sh" "$@"
