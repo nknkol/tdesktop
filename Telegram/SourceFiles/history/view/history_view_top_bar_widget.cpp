@@ -698,6 +698,16 @@ void TopBarWidget::paintTopBar(Painter &p) {
 			paintStatus(p, statusleft, statustop, statuswidth, width());
 		}
 	}
+#ifdef Q_OS_OHOS
+	const auto titleWidth = namePeer
+		? std::min(_title.maxWidth(), namewidth)
+		: namewidth;
+	_titleClickArea = QRect(
+		_leftTaken,
+		nametop,
+		std::max(titleWidth, 0),
+		st::topBarHeight - nametop);
+#endif
 }
 
 bool TopBarWidget::paintSendAction(
@@ -789,10 +799,13 @@ QRect TopBarWidget::getMembersShowAreaGeometry() const {
 }
 
 void TopBarWidget::mousePressEvent(QMouseEvent *e) {
-	const auto handleClick = (e->button() == Qt::LeftButton)
+	auto handleClick = (e->button() == Qt::LeftButton)
 		&& (e->pos().y() < st::topBarHeight)
 		&& !showSelectedState()
 		&& !_chooseForReportReason;
+#ifdef Q_OS_OHOS
+	handleClick = handleClick && _titleClickArea.contains(e->pos());
+#endif
 	if (handleClick) {
 		const auto archiveTop = (_activeChat.section == Section::ChatsList)
 			&& _activeChat.key.folder();
@@ -805,6 +818,11 @@ void TopBarWidget::mousePressEvent(QMouseEvent *e) {
 			infoClicked();
 		}
 	}
+#ifdef Q_OS_OHOS
+	else {
+		e->ignore();
+	}
+#endif
 }
 
 void TopBarWidget::infoClicked() {
@@ -1117,7 +1135,7 @@ void TopBarWidget::updateControlsGeometry() {
 			button->setCornerRadii(left, right, left, right);
 		}
 	}
-	_clear->moveToRight(st::topBarActionSkip, selectedButtonsTop);
+	_clear->moveToRight(_rightInset + st::topBarActionSkip, selectedButtonsTop);
 
 	if (!_cancelChoose->isHidden()) {
 		_leftTaken = 0;
@@ -1155,7 +1173,8 @@ void TopBarWidget::updateControlsGeometry() {
 			: _leftTaken;
 		const auto fieldTop = searchFieldTop
 			+ (height() - _searchField->height()) / 2;
-		const auto fieldRight = st::dialogsFilterSkip
+		const auto fieldRight = _rightInset
+			+ st::dialogsFilterSkip
 			+ st::dialogsFilterPadding.x();
 		const auto fieldWidth = width() - fieldLeft - fieldRight;
 		_searchField->setGeometryToLeft(
@@ -1178,7 +1197,21 @@ void TopBarWidget::updateControlsGeometry() {
 		}
 	}
 
-	_rightTaken = 0;
+#ifdef Q_OS_OHOS
+	const auto ohosWindowWidth = window()->width();
+	const auto ohosRightEdge = mapTo(
+		window(),
+		QPoint(width(), 0)).x();
+	const auto ohosGap = std::max(ohosWindowWidth - ohosRightEdge, 0);
+	const auto ohosNeeded = 2 * st::windowControlsButton
+		+ 2 * st::windowControlsSkip;
+	const auto ohosInset = (ohosGap < ohosNeeded)
+		? (ohosNeeded - ohosGap)
+		: 0;
+	_rightTaken = std::max(_rightInset, ohosInset);
+#else // Q_OS_OHOS
+	_rightTaken = _rightInset;
+#endif // Q_OS_OHOS
 	_menuToggle->moveToRight(_rightTaken, otherButtonsTop);
 	if (_menuToggle->isHidden()) {
 		_rightTaken += (_menuToggle->width() - _search->width());
@@ -1201,6 +1234,14 @@ void TopBarWidget::updateControlsGeometry() {
 	}
 
 	updateMembersShowArea();
+}
+
+void TopBarWidget::setRightInset(int inset) {
+	if (_rightInset == inset) {
+		return;
+	}
+	_rightInset = inset;
+	updateControlsGeometry();
 }
 
 void TopBarWidget::finishAnimating() {

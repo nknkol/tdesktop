@@ -26,6 +26,18 @@ and replayed by the scripts.
 Pinned Qt source versions live in `scripts/harmony/qt-sources.env`.
 The pinned `node-addon-api` package version lives in
 `scripts/harmony/node-addon-api.env`.
+
+The pinned qtbase revision tracks `origin/dev` of `qt/qtbase` (HarmonyOS work
+lands there). Two upstream changes need to be kept in mind when bumping it:
+
+- Qt renamed `Q_OS_OHOS` to `Q_OS_HARMONY`; the OHOS builds of this repository
+  rely on `Q_OS_HARMONY` internally but keep using `Q_OS_OHOS`, which the root
+  `CMakeLists.txt` defines for every OHOS target.
+- Qt replaced `qt_set_harmonyos_app_metadata()` / `qt_set_harmonyos_module_metadata()`
+  with target properties (`QT_HARMONYOS_APP_LABEL`, `QT_HARMONYOS_COMPATIBLE_SDK_VERSION`,
+  `QT_HARMONYOS_MODULE_DEVICE_TYPES`, `QT_HARMONYOS_ABILITY_ORIENTATION`, ...).
+- Qt auto-detects an OHOS cross build from `OHOS_SDK_ROOT` / `OHOS_ARCH`, so the
+  native host-tools build unsets those variables before configuring.
 Telegram submodule changes are stored as patch series under
 `patches/submodules/` and replayed against upstream submodule checkouts.
 
@@ -33,19 +45,28 @@ Telegram submodule changes are stored as patch series under
 
 Keep build-time tools and target runtime libraries separated.
 
-Host tools may come from either platform packages or source-built host tool
-prefixes. Every script prepends this path to `PATH`:
+Every script calls `harmony_host_tools_init` from
+`scripts/harmony/host-tools-harmony.sh`, which keeps the two host tool roles
+separate:
+
+- `ninja` comes from the SDK build tools,
+  `<sdk>/native/build-tools/cmake/bin/ninja`, and every CMake configure passes
+  it as `-DCMAKE_MAKE_PROGRAM`. A build therefore does not depend on a
+  separately installed ninja or on a `depot_tools` wrapper earlier in `PATH`.
+- `cmake` stays the host cmake from `PATH` (`.harmonybrew`). This project
+  requires CMake 3.31 and the SDK ships 3.28, so the SDK build-tools directory
+  is deliberately not prepended to `PATH`; it would shadow the host cmake.
+
+If present, this prefix is still prepended to `PATH`:
 
 ```text
 .build/build-host-tools/install/bin
 ```
 
-If a host tool is not found there, the scripts fall back to `PATH`, which may
-resolve to `.harmonybrew` packages:
+Remaining host tools come from `.harmonybrew` packages:
 
 ```text
 cmake
-ninja
 meson
 gperf
 patchelf
@@ -53,6 +74,11 @@ binary-sign-tool-fix
 uname-is-linux
 ohos-sdk
 ```
+
+Host Qt tools (`moc`, `rcc`, `uic`) built under `.build/build-qt-host` are the
+exception: they link `.harmonybrew` `pcre2` with an absolute
+`Cellar/<version>/lib` RUNPATH, so a `pcre2` upgrade breaks them until the host
+tools are rebuilt. See "Failure Modes Already Fixed".
 
 These tools run on the build machine and must not be treated as target
 runtime inputs, except for SDK runtime files such as `libc++_shared.so`.
@@ -323,6 +349,14 @@ CLEAN=1 ./harmony.sh qt-addons
 
 ## Build Steps
 
+Debug builds use `-g1` (`CMAKE_C_FLAGS_DEBUG` / `CMAKE_CXX_FLAGS_DEBUG` in
+`build-tdesktop-harmony.sh`) instead of full DWARF. Full debug info made
+`libTelegram.so` 7.1 GB; linking it needs enough anonymous memory that the
+system UI can stall on this 32 GB machine. `-g1` keeps function names and line
+tables for symbolized stacks while cutting the link artifact to roughly a
+sixth, which also makes every relink much cheaper. Build a separate tree with
+full `-g` only when local variable inspection is actually needed.
+
 1. Build target runtime libraries:
 
 ```bash
@@ -534,6 +568,49 @@ This should print nothing.
 
 - White screen plus `BUSSINESS_THREAD_BLOCK_6S`:
   duplicate `libqohos.so` loaded from both root and `platforms/`.
+
+- Missing `ninja` after a `.harmonybrew` cleanup:
+  `CMakeCache.txt` pins `CMAKE_MAKE_PROGRAM` to
+  `/storage/Users/currentUser/.harmonybrew/bin/ninja`, and `PATH` may then only
+  resolve the `depot_tools` wrapper, which fails with `Could not find Ninja`.
+  `brew install ninja` restores the recorded path; no reconfigure is needed.
+
+- `moc` failing with `Error loading shared library libpcre2-16.so.0`:
+  the host Qt tools carry a stale `pcre2` RUNPATH such as
+  `.../Cellar/pcre2/10.47_1/lib` while `.harmonybrew` has moved on. The failure
+  surfaces as an AutoMoc subprocess error, not as a compiler error. Run
+  `./scripts/harmony/repair-host-tool-rpaths-harmony.sh`; it rewrites stale
+  `Cellar/<name>/<version>` entries to `brew --prefix <name>` (the `opt` link,
+  which survives upgrades). `LD_LIBRARY_PATH="$(brew --prefix pcre2)/lib"` is
+  the temporary workaround.
+
+- Codegen tools reported as `stored deps info out of date`:
+  `codegen_emoji`, `codegen_style`, and `codegen_lang` end up with an mtime a
+  few tens of milliseconds later than the one ninja recorded, so every build
+  regenerates their outputs and re-runs every dependent. Align them with the
+  recorded mtime (copy out, `touch -d` with the timestamp from
+  `ninja -d explain`, copy back); they cannot be touched in place because they
+  are sealed executables.
+
+- Ninja older than 1.13 removing `.ninja_log` when run with `-n`:
+  a dry run leaves the tree without command hashes, so the next real build
+  re-runs every edge. `scripts/harmony/host-tools-harmony.sh` therefore only
+  accepts a ninja reported as 1.13 or newer, and prefers the CLI tools SDK copy
+  over the one bundled in the `.harmonybrew` `ohos-sdk` package.
+
+- Every edge rebuilding on an incremental build:
+  the build tree has no `.ninja_log`, so ninja has no per-output command hashes
+  and re-runs everything (`ninja -d explain` reports `command line not found in
+  log`). One successful build recreates the log. A killed ninja process can
+  leave the tree in this state.
+
+- `patchelf` on a host Qt tool failing with `open: Operation not permitted`:
+  built host tools are sealed executables, so they cannot be modified in
+  place; even plain `touch` fails while `rm` and replace still work. Replace
+  the file and re-sign it (`llvm-strip`, then
+  `binary-sign-tool-fix sign -selfSign 1`), or the tool stops running with
+  `Operation not permitted`. The repair script does this and keeps the original
+  under `.build/build-qt-host/.rpath-backup`.
 
 - Broken signatures after ELF post-processing:
   strip, objcopy, and patchelf must happen before signing.

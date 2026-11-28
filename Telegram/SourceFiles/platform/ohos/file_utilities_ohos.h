@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "platform/platform_file_utilities.h"
 
+#include "platform/ohos/file_save_ohos.h"
+
 namespace Platform {
 namespace File {
 
@@ -25,11 +27,11 @@ inline void UnsafeOpenEmailLink(const QString &email) {
 }
 
 inline bool UnsafeShowOpenWithDropdown(const QString &filepath) {
-	return false;
+	return OpenWithChooser(filepath);
 }
 
 inline bool UnsafeShowOpenWith(const QString &filepath) {
-	return false;
+	return OpenWithChooser(filepath);
 }
 
 inline void UnsafeLaunch(const QString &filepath) {
@@ -37,6 +39,7 @@ inline void UnsafeLaunch(const QString &filepath) {
 }
 
 inline void PostprocessDownloaded(const QString &filepath) {
+	HandleDownloadedFile(filepath);
 }
 
 } // namespace File

@@ -361,6 +361,14 @@ int TopBar::resizeGetHeight(int newWidth) {
 	return _st.height;
 }
 
+void TopBar::setRightInset(int inset) {
+	if (_rightInset == inset) {
+		return;
+	}
+	_rightInset = inset;
+	updateControlsGeometry(width());
+}
+
 void TopBar::updateControlsGeometry(int newWidth) {
 	updateDefaultControlsGeometry(newWidth);
 	updateSelectionControlsGeometry(newWidth);
@@ -368,7 +376,7 @@ void TopBar::updateControlsGeometry(int newWidth) {
 }
 
 void TopBar::updateDefaultControlsGeometry(int newWidth) {
-	auto right = 0;
+	auto right = _rightInset;
 	for (auto &button : _buttons) {
 		if (!button) {
 			continue;
@@ -415,7 +423,7 @@ void TopBar::updateSelectionControlsGeometry(int newWidth) {
 		return;
 	}
 
-	auto right = _st.mediaActionsSkip;
+	auto right = _st.mediaActionsSkip + _rightInset;
 	if (_canDelete) {
 		_delete->moveToRight(right, 0, newWidth);
 		right += _delete->width();

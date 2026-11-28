@@ -113,7 +113,7 @@ Qt 对 OHOS 是完备支持的，但没有原生 OHOS-host 构建路径。自举
 
 | 接口 | OpenWarp 类似经验 | 实施方案 | 估时 |
 |------|-----------------|---------|------|
-| **Notifications** | 未实现（OH 通知 API） | 调用 `@ohos.notification` 经 C-API | 3-4 天 |
+| **Notifications** | 在线原生通知已实现 | C++ 经 entry N-API 桥接 Notification Kit；离线 Push Kit 待实现 | 真机矩阵待验 |
 | **WebView** | 未涉及 | ArkWeb C-API 嵌入，或先返回空 | 1-2 周 |
 | **Global Shortcuts** | 未涉及 | 鸿蒙输入事件拦截，或先返回空 | 3-5 天 |
 | **System Media Controls** | 未涉及 | 鸿蒙 AVSession API，或先返回空 | 3-5 天 |
@@ -192,9 +192,11 @@ Qt 对 OHOS 是完备支持的，但没有原生 OHOS-host 构建路径。自举
 **目标**：能登录、收发消息、基本功能可用
 
 - [ ] **托盘**（`platform/harmony/tray_harmony.cpp`）：基于 `QSystemTrayIcon`，参考 Linux 版去掉 D-Bus 部分
-- [ ] **通知**（`platform/harmony/notifications_manager_harmony.cpp`）：调用鸿蒙 Notification C-API
+- [x] **在线通知**（`platform/ohos/notifications_manager_ohos.cpp` + entry bridge）：Notification Kit 发布、清理、权限、点击/动作、声音、头像和角标已接入
+- [ ] **离线通知**：设计并接入 Push Kit 与服务端推送链路
 - [ ] **文件对话框**（`platform/harmony/file_utilities_harmony.cpp`）：基于 QFileDialog
-- [ ] **权限**（`platform/harmony/specific_harmony.cpp`）：实现麦克风/摄像头权限请求
+- [x] **权限**（`platform/ohos/specific_ohos.cpp`）：麦克风/摄像头使用 Qt
+  `QPermission`，显式权限设置跳转使用 entry 平台桥
 - [ ] **URL 打开**（`base/platform/harmony/`）：`openUrl()` 通过 QPA Services
 - [ ] **媒体控制**（`base/platform/harmony/base_system_media_controls_harmony.cpp`）：音频电平回调或先空
 

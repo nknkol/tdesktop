@@ -45,6 +45,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_menu_icons.h"
 
 #include <QtCore/QBuffer>
+#include <QtCore/QFile>
+#include <QtCore/QStandardPaths>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QJsonArray>
@@ -360,11 +362,11 @@ void LogNativeMessageRejected(
 }
 
 [[nodiscard]] bool UseExternalBotWebApps() {
-#ifdef Q_OS_LINUX
+#if defined(Q_OS_LINUX) && !defined(Q_OS_OHOS)
 	return true;
-#else // Q_OS_LINUX
+#else // Q_OS_LINUX && !Q_OS_OHOS
 	return false;
-#endif // Q_OS_LINUX
+#endif // Q_OS_LINUX && !Q_OS_OHOS
 }
 
 [[nodiscard]] QColor ResolveExternalShellThemeColor(QColor color) {
@@ -1187,6 +1189,11 @@ Panel::Panel(Args &&args)
 , _fullscreen(args.fullscreen)
 , _allowClipboardRead(args.allowClipboardRead)
 , _sameOrigin(args.sameOrigin) {
+#ifdef Q_OS_OHOS
+	// ArkWeb renders above the Qt content, so a fullscreen panel would hide
+	// both the panel title and its close button - keep the panel windowed.
+	_fullscreen = false;
+#endif
 	if (_externalShell) {
 		_widget->setAttribute(Qt::WA_DontShowOnScreen);
 		_externalLayer->boxAdded(
@@ -1200,6 +1207,17 @@ Panel::Panel(Args &&args)
 	}
 	_widget->setWindowFlag(Qt::WindowStaysOnTopHint, false);
 	_widget->setInnerSize(st::botWebViewPanelSize, true);
+#ifdef Q_OS_OHOS
+	if (!_externalShell) {
+		// Must be tagged before the panel is first shown: ArkUI fixes the
+		// window kind at that point, and a sub-window would be minimized
+		// together with the main window.
+		_widget->winId();
+		if (const auto window = _widget->windowHandle()) {
+			window->setProperty("_q_platform_ohos_floatWindow", true);
+		}
+	}
+#endif // Q_OS_OHOS
 
 	const auto panel = _widget.get();
 	rpl::duplicate(
@@ -2148,6 +2166,9 @@ bool Panel::createWebview(const Webview::ThemeParams &params) {
 			.shellMessageToken = _externalShell
 				? _externalShellToken
 				: QString(),
+			.downloadHandler = [=](std::string url, std::string) {
+				File::OpenUrl(QString::fromStdString(url));
+			},
 		});
 	const auto raw = &_webview->window;
 

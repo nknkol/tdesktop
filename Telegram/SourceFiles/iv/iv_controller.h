@@ -24,6 +24,13 @@ class RpWidget;
 class RpWindow;
 } // namespace Ui
 
+#ifdef Q_OS_OHOS
+namespace Platform {
+class WindowControls;
+class DragArea;
+} // namespace Platform
+#endif // Q_OS_OHOS
+
 namespace Iv {
 
 class Controller final {
@@ -64,6 +71,9 @@ public:
 private:
 	void createWindow();
 	void createWebview(const Webview::StorageId &storageId);
+#ifdef Q_OS_OHOS
+	void updateWindowChrome();
+#endif // Q_OS_OHOS
 
 	void processKey(QKeyEvent *event);
 	void updateTitleGeometry(int newWidth) const;
@@ -88,6 +98,10 @@ private:
 	Ui::IconButton *_forward = nullptr;
 	Ui::RpWidget *_container = nullptr;
 	std::unique_ptr<Webview::Window> _webview;
+#ifdef Q_OS_OHOS
+	Platform::WindowControls *_windowControls = nullptr;
+	Platform::DragArea *_windowDragArea = nullptr;
+#endif // Q_OS_OHOS
 	rpl::event_stream<Event> _events;
 
 	rpl::lifetime _lifetime;

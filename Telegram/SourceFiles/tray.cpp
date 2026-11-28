@@ -87,6 +87,7 @@ void Tray::rebuildMenu() {
 			[=] { _minimizeMenuItemClicks.fire({}); });
 	}
 
+#ifndef Q_OS_OHOS
 	if (!Core::App().passcodeLocked()) {
 		auto notificationsText = _textUpdates.events(
 		) | rpl::map([=] {
@@ -101,6 +102,7 @@ void Tray::rebuildMenu() {
 	}
 
 	_tray.addAction(tr::lng_quit_from_tray(), [] { Core::Quit(); });
+#endif // !Q_OS_OHOS
 
 	TrayAccountsMenu::Fill(_tray);
 

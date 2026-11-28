@@ -20,6 +20,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/basic_click_handlers.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
+#include "platform/ohos/window_controls.h"
+#include "platform/ohos/window_drag.h"
 #include "webview/webview_embed.h"
 #include "webview/webview_interface.h"
 #include "styles/palette.h"
@@ -33,6 +35,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QPainter>
 #include <QtGui/QWindow>
 
+#include <algorithm>
 #include <string>
 
 #include <ada.h>
@@ -174,6 +177,21 @@ void Controller::showTonSite(
 	_windowTitleText = _subtitleText.value();
 }
 
+#ifdef Q_OS_OHOS
+void Controller::updateWindowChrome() {
+	const auto window = _window.get();
+	const auto left = (_back ? _back->width() : 0)
+		+ (_forward ? _forward->width() : 0);
+	_windowDragArea->setGeometry(
+		left,
+		0,
+		std::max(window->width() - left - st::windowControlsInset, 0),
+		st::ivSubtitleHeight);
+	_windowDragArea->raise();
+	_windowControls->moveToWindow(st::ivSubtitleHeight);
+}
+#endif // Q_OS_OHOS
+
 void Controller::createWindow() {
 	_window = std::make_unique<Ui::RpWindow>();
 	const auto window = _window.get();
@@ -212,6 +230,16 @@ void Controller::createWindow() {
 		}
 	});
 	_forward->setDisabled(true);
+
+#ifdef Q_OS_OHOS
+	_windowControls = Ui::CreateChild<Platform::WindowControls>(window);
+	_windowDragArea = Ui::CreateChild<Platform::DragArea>(window);
+	window->widthValue(
+	) | rpl::on_next([=] {
+		updateWindowChrome();
+	}, window->lifetime());
+	updateWindowChrome();
+#endif // Q_OS_OHOS
 
 	base::qt_signal_producer(
 		qApp,

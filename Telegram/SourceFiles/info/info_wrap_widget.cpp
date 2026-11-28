@@ -53,6 +53,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "menu/menu_send.h"
 #include "styles/style_chat.h" // popupMenuExpandedSeparator
 #include "styles/style_info.h"
+#include "styles/style_window.h"
 #include "styles/style_profile.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_layers.h"
@@ -375,6 +376,7 @@ void WrapWidget::createTopBar() {
 		) | rpl::on_next([=] {
 			checkBeforeClose([=] { _controller->showBackFromStack(); });
 		}, _topBar->lifetime());
+#ifndef Q_OS_OHOS
 	} else if (wrapValue == Wrap::Side) {
 		auto close = _topBar->addButton(
 			base::make_unique_q<Ui::IconButton>(
@@ -385,6 +387,9 @@ void WrapWidget::createTopBar() {
 			_controller->parentController()->closeThirdSection();
 		});
 	}
+#else
+	}
+#endif
 	_topBar->storyClicks() | rpl::on_next([=] {
 		if (const auto peer = _controller->key().peer()) {
 			_controller->parentController()->openPeerStories(peer->id);
@@ -1031,6 +1036,15 @@ void WrapWidget::showNewContent(not_null<ContentMemento*> memento) {
 void WrapWidget::resizeEvent(QResizeEvent *e) {
 	if (_topBar) {
 		_topBar->resizeToWidth(width());
+#ifdef Q_OS_OHOS
+		const auto windowWidth = window()->width();
+		const auto rightEdge = mapTo(window(), QPoint(width(), 0)).x();
+		const auto gap = std::max(windowWidth - rightEdge, 0);
+		const auto inset = (gap < st::windowControlsInset)
+			? (st::windowControlsInset - gap)
+			: 0;
+		_topBar->setRightInset(inset);
+#endif
 	}
 	updateContentGeometry();
 }

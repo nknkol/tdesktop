@@ -65,6 +65,7 @@ public:
 	void setStories(rpl::producer<Dialogs::Stories::Content> content);
 	void enableBackButton();
 	void highlight();
+	void setRightInset(int inset);
 
 	template <typename ButtonWidget>
 	ButtonWidget *addButton(base::unique_qptr<ButtonWidget> button) {
@@ -110,6 +111,8 @@ protected:
 
 private:
 	void updateControlsGeometry(int newWidth);
+
+	int _rightInset = 0;
 	void updateDefaultControlsGeometry(int newWidth);
 	void updateSelectionControlsGeometry(int newWidth);
 	void updateStoriesGeometry(int newWidth);

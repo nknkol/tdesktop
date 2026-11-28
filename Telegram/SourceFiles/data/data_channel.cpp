@@ -31,6 +31,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/session/send_as_peers.h"
 #include "base/unixtime.h"
 #include "core/application.h"
+#include "core/sharing_restrictions.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "api/api_chat_invite.h"
@@ -707,6 +708,9 @@ bool ChannelData::canAddAdmins() const {
 }
 
 bool ChannelData::allowsForwarding() const {
+	if (Core::SharingRestrictionsDisabled()) {
+		return true;
+	}
 	return !(flags() & Flag::NoForwards);
 }
 

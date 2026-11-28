@@ -95,6 +95,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_user_photos.h"
 #include "styles/style_dialogs.h"
 #include "styles/style_chat.h"
+#include "styles/style_info.h"
 #include "styles/style_window.h"
 
 #include <QtCore/QCoreApplication>
@@ -2276,7 +2277,11 @@ void MainWidget::paintEvent(QPaintEvent *e) {
 }
 
 int MainWidget::getMainSectionTop() const {
+#ifdef Q_OS_OHOS
+	return _callTopBarHeight + _exportTopBarHeight;
+#else // Q_OS_OHOS
 	return _callTopBarHeight + _exportTopBarHeight + _playerHeight;
+#endif // Q_OS_OHOS
 }
 
 int MainWidget::getThirdSectionTop() const {
@@ -2438,6 +2443,9 @@ void MainWidget::updateControlsGeometry() {
 		_thirdShadow.destroy();
 	}
 	const auto mainSectionTop = getMainSectionTop();
+#ifdef Q_OS_OHOS
+	_history->setOhosTopPlayerHeight(_playerHeight);
+#endif // Q_OS_OHOS
 	auto dialogsWidth = _dialogs
 		? qRound(_a_dialogsWidth.value(_dialogsWidth))
 		: isOneColumn()
@@ -2454,7 +2462,13 @@ void MainWidget::updateControlsGeometry() {
 		}
 		if (_player) {
 			_player->resizeToWidth(dialogsWidth);
+#ifdef Q_OS_OHOS
+			_player->moveToLeft(
+				0,
+				_callTopBarHeight + _exportTopBarHeight + st::topBarHeight);
+#else // Q_OS_OHOS
 			_player->moveToLeft(0, _callTopBarHeight + _exportTopBarHeight);
+#endif // Q_OS_OHOS
 		}
 		const auto mainSectionGeometry = QRect(
 			0,
@@ -2515,9 +2529,15 @@ void MainWidget::updateControlsGeometry() {
 		}
 		if (_player) {
 			_player->resizeToWidth(mainSectionWidth);
+#ifdef Q_OS_OHOS
+			_player->moveToLeft(
+				dialogsWidth,
+				_callTopBarHeight + _exportTopBarHeight + st::topBarHeight);
+#else // Q_OS_OHOS
 			_player->moveToLeft(
 				dialogsWidth,
 				_callTopBarHeight + _exportTopBarHeight);
+#endif // Q_OS_OHOS
 		}
 		_history->setGeometryWithTopMoved(QRect(
 			dialogsWidth,

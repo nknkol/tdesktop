@@ -9,7 +9,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "platform/platform_specific.h"
 
+#include <QtCore/QJsonObject>
+
 namespace Platform {
+
+using PlatformEventCallback = Fn<bool(const QJsonObject &event)>;
+
+bool SendCommandToPlatform(const QJsonObject &command);
+void AddPlatformEventHandler(
+	const void *token,
+	PlatformEventCallback callback);
+void RemovePlatformEventHandler(const void *token);
 
 inline void IgnoreApplicationActivationRightNow() {
 }
@@ -35,6 +45,11 @@ inline uint64 ActivationWindowId(not_null<QWidget*> window) {
 inline void ActivateOtherProcess(uint64 processId, uint64 windowId) {
 }
 
+void RemoveStartingWindow();
+
+void LogWindowRestore(const QString &what);
+void SendWindowBackgroundColor(const QString &color);
+
 } // namespace Platform
 
 inline void psCheckLocalSocket(const QString &serverName) {
@@ -45,6 +60,7 @@ inline void psCheckLocalSocket(const QString &serverName) {
 }
 
 QString psAppDataPath();
+QString psAppCachePath();
 void psSendToMenu(bool send, bool silent = false);
 
 int psCleanup();

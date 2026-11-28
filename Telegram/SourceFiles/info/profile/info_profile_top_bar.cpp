@@ -1980,9 +1980,15 @@ void TopBar::setupButtons(
 			_backClicks,
 			_back->lifetime());
 
+#ifdef Q_OS_OHOS
+		if (!isLayer) {
+			_close = nullptr;
+		} else {
+#else
 		if (!isLayer && !isSide) {
 			_close = nullptr;
 		} else {
+#endif
 			_close = base::make_unique_q<Ui::IconButton>(
 				this,
 				shouldUseColored

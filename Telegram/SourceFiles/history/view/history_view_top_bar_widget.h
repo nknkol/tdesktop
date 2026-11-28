@@ -133,6 +133,9 @@ protected:
 
 	int resizeGetHeight(int newWidth) override;
 
+public:
+	void setRightInset(int inset);
+
 private:
 	struct EmojiInteractionSeenAnimation;
 
@@ -250,6 +253,10 @@ private:
 	bool _titlePeerTextOnline = false;
 	int _leftTaken = 0;
 	int _rightTaken = 0;
+	int _rightInset = 0;
+#ifdef Q_OS_OHOS
+	QRect _titleClickArea;
+#endif
 	bool _animatingMode = false;
 	std::unique_ptr<Ui::InfiniteRadialAnimation> _connecting;
 

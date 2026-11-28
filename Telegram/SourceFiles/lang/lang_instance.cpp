@@ -15,6 +15,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_tag.h" // kTextCommandLangTag.
 #include "base/platform/base_platform_info.h"
 #include "base/qthelp_regex.h"
+#ifdef Q_OS_OHOS
+#include "platform/ohos/lang_overrides_ohos.h"
+#endif // Q_OS_OHOS
 
 namespace Lang {
 namespace {
@@ -24,6 +27,14 @@ constexpr auto kSerializeVersion = 1;
 constexpr auto kCloudLangPackName = "tdesktop"_cs;
 constexpr auto kCustomLanguage = "#custom"_cs;
 constexpr auto kLangValuesLimit = 20000;
+
+void ApplyPlatformOverrides(
+		const QString &id,
+		std::vector<QString> &values) {
+#ifdef Q_OS_OHOS
+	Platform::ApplyLangOverrides(id, values);
+#endif // Q_OS_OHOS
+}
 
 std::vector<QString> PrepareDefaultValues() {
 	auto result = std::vector<QString>();
@@ -298,6 +309,7 @@ void Instance::reset(const Language &data) {
 	}
 	ranges::fill(_nonDefaultSet, 0);
 	updateChoosingStickerReplacement();
+	ApplyPlatformOverrides(_id, _values);
 
 	_idChanges.fire_copy(_id);
 }
@@ -544,6 +556,7 @@ void Instance::fillFromSerialized(
 	}
 	updatePluralRules();
 	updateChoosingStickerReplacement();
+	ApplyPlatformOverrides();
 
 	_idChanges.fire_copy(_id);
 }
@@ -692,6 +705,7 @@ void Instance::applyDifferenceToMe(
 			resetValue(key);
 		});
 	}
+	ApplyPlatformOverrides();
 	if (!_derived) {
 		_updated.fire({});
 	} else {

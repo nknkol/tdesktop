@@ -17,6 +17,11 @@ windowDefaultHeight: 600px;
 windowBigDefaultWidth: 1024px;
 windowBigDefaultHeight: 768px;
 
+windowControlsButton: 40px;
+windowDragHeight: 24px;
+windowControlsSkip: 8px;
+windowControlsInset: 88px;
+
 columnMinimalWidthLeft: 260px;
 columnMaximalWidthLeft: 540px;
 columnMinimalWidthMain: 380px;

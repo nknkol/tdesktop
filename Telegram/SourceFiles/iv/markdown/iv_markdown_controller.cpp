@@ -23,6 +23,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/rp_window.h"
 #include "ui/wrap/fade_wrap.h"
+#include "platform/ohos/window_controls.h"
+#include "platform/ohos/window_drag.h"
 #include "logs.h"
 
 #include "styles/palette.h"
@@ -882,7 +884,13 @@ void Controller::updateTitleGeometry(int newWidth) const {
 	const auto left = int(st::ivSubtitleLeft
 		+ anim::interpolate(0, backAdded, progressBack)
 		+ anim::interpolate(0, forwardAdded, progressForward));
-	_subtitle->resizeToWidth(newWidth - left - _menuToggle->width());
+#ifdef Q_OS_OHOS
+	const auto controlsInset = int(st::windowControlsInset);
+#else
+	const auto controlsInset = 0;
+#endif // Q_OS_OHOS
+	_subtitle->resizeToWidth(
+		newWidth - left - _menuToggle->width() - controlsInset);
 	_subtitle->moveToLeft(left, st::ivSubtitleTop);
 	if (_back) {
 		_back->moveToLeft(0, 0);
@@ -892,7 +900,20 @@ void Controller::updateTitleGeometry(int newWidth) const {
 			_back ? int(_back->width() * progressBack) : 0,
 			0);
 	}
-	_menuToggle->moveToRight(0, 0);
+	_menuToggle->moveToRight(controlsInset, 0);
+#ifdef Q_OS_OHOS
+	if (_windowDragArea && _windowControls) {
+		_windowDragArea->setGeometry(
+			left,
+			0,
+			std::max(
+				newWidth - left - controlsInset - _menuToggle->width(),
+				0),
+			st::ivSubtitleHeight);
+		_windowDragArea->raise();
+		_windowControls->moveToWindow(st::ivSubtitleHeight);
+	}
+#endif // Q_OS_OHOS
 	_titleShadow->resizeToWidth(newWidth);
 	_titleShadow->move(0, st::ivSubtitleHeight);
 }
@@ -1066,6 +1087,10 @@ void Controller::createWindow() {
 			st::fadeWrapDuration);
 	}, _forward->lifetime());
 	_forward->hide(anim::type::instant);
+#ifdef Q_OS_OHOS
+	_windowControls = Ui::CreateChild<Platform::WindowControls>(window);
+	_windowDragArea = Ui::CreateChild<Platform::DragArea>(window);
+#endif // Q_OS_OHOS
 	_subtitleBackShift.stop();
 	_subtitleForwardShift.stop();
 	_subtitleWrap->paintRequest() | rpl::on_next([=](QRect clip) {

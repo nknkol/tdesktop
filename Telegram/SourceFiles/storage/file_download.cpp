@@ -23,6 +23,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/crash_reports.h"
 #include "base/bytes.h"
 
+#ifdef Q_OS_OHOS
+#include "platform/ohos/specific_ohos.h"
+#include <QtCore/QDir>
+#include <QtCore/QFile>
+#include <QtCore/QFileInfo>
+#endif // Q_OS_OHOS
+
 namespace {
 
 class FromMemoryLoader final : public FileLoader {
@@ -334,6 +341,26 @@ void FileLoader::cancel() {
 
 void FileLoader::cancel(FailureReason fail) {
 	const auto started = (currentOffset() > 0);
+
+#ifdef Q_OS_OHOS
+	if (fail == FailureReason::FileWriteFailure) {
+		const auto info = QFileInfo(_filename);
+		auto line = u"write-failure file=\"%1\" dir=\"%2\" dirExists=%3"
+			u" error=\"%4\" open=%5 size=%6 load=%7 started=%8\n"_q
+			.arg(_filename)
+			.arg(info.absolutePath())
+			.arg(QDir(info.absolutePath()).exists() ? 1 : 0)
+			.arg(_file.errorString())
+			.arg(_fileIsOpen ? 1 : 0)
+			.arg(_fullSize)
+			.arg(_loadSize)
+			.arg(started ? 1 : 0);
+		auto log = QFile(::psAppCachePath() + u"download-diag.log"_q);
+		if (log.open(QIODevice::WriteOnly | QIODevice::Append)) {
+			log.write(line.toUtf8());
+		}
+	}
+#endif // Q_OS_OHOS
 
 	cancelHook();
 

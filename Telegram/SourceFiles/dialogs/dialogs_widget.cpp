@@ -88,6 +88,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/info_memento.h"
 #include "inline_bots/bot_attach_web_view.h"
 #include "styles/style_dialogs.h"
+#include "styles/style_widgets.h"
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_info.h"
@@ -4019,7 +4020,7 @@ void Widget::updateControlsGeometry() {
 	const auto added = (st::dialogsFilter.heightMin - storiesHeight) / 2;
 	if (_stories) {
 		_stories->setLayoutConstraints(
-			{ filterLeft + filterWidth, filterTop + added },
+			{ filterLeft + filterWidth, filterAreaTop + filterTop + added },
 			style::al_right,
 			{ 0, expandedStoriesTop, barw, st::dialogsStoriesFull.height });
 	}

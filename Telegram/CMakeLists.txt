@@ -560,6 +560,8 @@ PRIVATE
     core/phone_click_handler.h
     core/sandbox.cpp
     core/sandbox.h
+    core/sharing_restrictions.cpp
+    core/sharing_restrictions.h
     core/shortcuts.cpp
     core/shortcuts.h
     core/ui_integration.cpp
@@ -1558,9 +1560,15 @@ PRIVATE
     platform/linux/tray_linux.cpp
     platform/linux/tray_linux.h
     platform/linux/webauthn_linux.cpp
+    platform/ohos/file_save_ohos.cpp
+    platform/ohos/file_save_ohos.h
+    platform/ohos/file_share_ohos.cpp
+    platform/ohos/file_share_ohos.h
     platform/ohos/file_utilities_ohos.h
     platform/ohos/integration_ohos.cpp
     platform/ohos/integration_ohos.h
+    platform/ohos/lang_overrides_ohos.cpp
+    platform/ohos/lang_overrides_ohos.h
     platform/ohos/launcher_ohos.cpp
     platform/ohos/launcher_ohos.h
     platform/ohos/main_window_ohos.cpp
@@ -1568,12 +1576,22 @@ PRIVATE
     platform/ohos/notifications_manager_ohos.cpp
     platform/ohos/notifications_manager_ohos.h
     platform/ohos/overlay_widget_ohos.h
+    platform/ohos/permissions_ohos.cpp
+    platform/ohos/permissions_ohos.h
     platform/ohos/specific_ohos.cpp
     platform/ohos/specific_ohos.h
+    platform/ohos/stall_watch.cpp
+    platform/ohos/stall_watch.h
     platform/ohos/text_recognition_ohos.h
     platform/ohos/translate_provider_ohos.h
+    platform/ohos/window_controls.cpp
+    platform/ohos/window_controls.h
+    platform/ohos/window_drag.cpp
+    platform/ohos/window_drag.h
     platform/ohos/tray_ohos.cpp
     platform/ohos/tray_ohos.h
+    platform/ohos/url_scheme_ohos.cpp
+    platform/ohos/url_scheme_ohos.h
     platform/mac/file_utilities_mac.mm
     platform/mac/file_utilities_mac.h
     platform/mac/global_menu_mac.h
@@ -1705,6 +1723,8 @@ PRIVATE
     settings/sections/settings_active_sessions.h
     settings/sections/settings_advanced.cpp
     settings/sections/settings_advanced.h
+    settings/sections/settings_harmony.cpp
+    settings/sections/settings_harmony.h
     settings/sections/settings_chat.cpp
     settings/sections/settings_chat.h
     settings/sections/settings_blocked_peers.cpp
@@ -1998,6 +2018,11 @@ if (APPLE)
         media/view/media_view_metal_texture.mm
         media/streaming/media_streaming_native_frame_mac.mm
     )
+elseif (DESKTOP_APP_OHOS)
+    nice_target_sources(Telegram ${src_loc}
+    PRIVATE
+        tray_accounts_menu.cpp
+    )
 else()
     nice_target_sources(Telegram ${src_loc}
     PRIVATE
@@ -2215,25 +2240,19 @@ if (DESKTOP_APP_OHOS)
     set_target_properties(Telegram PROPERTIES
         QT_HARMONYOS_APP_BUNDLE_NAME "org.telegram.desktop"
         QT_HARMONYOS_APP_NAME "Telegram"
+        QT_HARMONYOS_APP_LABEL "Telegram"
+        QT_HARMONYOS_APP_VERSION_CODE 1
+        QT_HARMONYOS_APP_VERSION_NAME "${desktop_app_version_cmake}"
         QT_HARMONYOS_TARGET_ARCHS "arm64-v8a"
         QT_HARMONYOS_PACKAGE_SOURCE_DIR "${DESKTOP_APP_OHOS_PACKAGE_SOURCE_DIR}"
         QT_HARMONYOS_DEPLOYMENT_OUTPUT_DIR "${DESKTOP_APP_OHOS_DEPLOYMENT_OUTPUT_DIR}"
         QT_HARMONYOS_EXTRA_LIBS "${ohos_runtime_libs}"
-    )
-
-    qt_set_harmonyos_app_metadata(Telegram
-        LABEL "Telegram"
-        VERSION_CODE 1
-        VERSION_NAME "${desktop_app_version_cmake}"
-        COMPATIBLE_SDK_VERSION "6.0.2(22)"
-        TARGET_SDK_VERSION "6.0.2(22)"
-        COMPILE_SDK_VERSION "6.0.2(22)"
-    )
-
-    qt_set_harmonyos_module_metadata(Telegram
-        DESCRIPTION "Telegram Desktop"
-        DEVICE_TYPES phone tablet 2in1
-        ORIENTATION auto_rotation
+        QT_HARMONYOS_COMPATIBLE_SDK_VERSION "6.0.2(22)"
+        QT_HARMONYOS_TARGET_SDK_VERSION "6.0.2(22)"
+        QT_HARMONYOS_COMPILE_SDK_VERSION "6.0.2(22)"
+        QT_HARMONYOS_MODULE_DESCRIPTION "Telegram Desktop"
+        QT_HARMONYOS_MODULE_DEVICE_TYPES "phone;tablet;2in1"
+        QT_HARMONYOS_ABILITY_ORIENTATION "auto_rotation"
     )
 endif()
 

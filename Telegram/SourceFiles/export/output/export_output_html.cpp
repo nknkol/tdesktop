@@ -49,8 +49,6 @@ constexpr auto kSessionsPriority = 7;
 constexpr auto kWebSessionsPriority = 8;
 constexpr auto kOtherPriority = 9;
 
-const auto kLineBreak = QByteArrayLiteral("<br>");
-
 using Context = details::HtmlContext;
 using UserpicData = details::UserpicData;
 using StoryData = details::StoryData;

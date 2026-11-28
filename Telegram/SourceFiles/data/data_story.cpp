@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/unixtime.h"
 #include "api/api_text_entities.h"
+#include "core/sharing_restrictions.h"
 #include "data/data_document.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
@@ -408,6 +409,9 @@ StoryPrivacy Story::privacy() const {
 }
 
 bool Story::forbidsForward() const {
+	if (Core::SharingRestrictionsDisabled()) {
+		return false;
+	}
 	return _noForwards;
 }
 

@@ -203,6 +203,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "calls/calls_instance.h"
 #include "styles/style_chat.h"
 #include "styles/style_window.h"
+#include "styles/style_widgets.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_info.h"
 
@@ -4258,6 +4259,16 @@ void HistoryWidget::windowShown() {
 	updateControlsGeometry();
 }
 
+#ifdef Q_OS_OHOS
+void HistoryWidget::setOhosTopPlayerHeight(int height) {
+	if (_ohosTopPlayerHeight == height) {
+		return;
+	}
+	_ohosTopPlayerHeight = height;
+	updateControlsGeometry();
+}
+#endif // Q_OS_OHOS
+
 bool HistoryWidget::markingMessagesRead() const {
 	return markingContentsRead() && !session().supportMode();
 }
@@ -7109,8 +7120,18 @@ void HistoryWidget::resizeEvent(QResizeEvent *e) {
 void HistoryWidget::updateControlsGeometry() {
 	const auto width = this->width();
 
+	const auto titleInset = 0;
 	_topBar->resizeToWidth(width);
-	_topBar->moveToLeft(0, 0);
+	_topBar->moveToLeft(0, titleInset);
+#ifdef Q_OS_OHOS
+	const auto windowWidth = window()->width();
+	const auto rightEdge = mapTo(window(), QPoint(width, 0)).x();
+	const auto gap = std::max(windowWidth - rightEdge, 0);
+	const auto inset = (gap < st::windowControlsInset)
+		? (st::windowControlsInset - gap)
+		: 0;
+	_topBar->setRightInset(inset);
+#endif
 
 	const auto tabsLeftSkip = _subsectionTabs
 		? _subsectionTabs->leftSkip()
@@ -7123,7 +7144,11 @@ void HistoryWidget::updateControlsGeometry() {
 
 	_topBars->move(tabsLeftSkip, _topBar->bottomNoMargins()
 		+ (_subsectionTabs ? _subsectionTabs->topSkip() : 0));
+#ifdef Q_OS_OHOS
+	const auto groupCallTop = _ohosTopPlayerHeight;
+#else // Q_OS_OHOS
 	const auto groupCallTop = 0;
+#endif // Q_OS_OHOS
 	if (_groupCallBar) {
 		_groupCallBar->move(0, groupCallTop);
 		_groupCallBar->resizeToWidth(innerWidth);

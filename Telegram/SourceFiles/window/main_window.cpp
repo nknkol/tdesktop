@@ -54,10 +54,24 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QScreen>
 #include <QtGui/QDrag>
 
+#ifdef Q_OS_OHOS
+#include <QtCore/QFile>
+#include "platform/ohos/specific_ohos.h"
+#endif // Q_OS_OHOS
+
 #include <kurlmimedata.h>
 
 namespace Window {
 namespace {
+
+#ifdef Q_OS_OHOS
+void LogDragDiagnostic(const QString &line) {
+	auto log = QFile(::psAppCachePath() + u"drag-diag.log"_q);
+	if (log.open(QIODevice::WriteOnly | QIODevice::Append)) {
+		log.write(line.toUtf8());
+	}
+}
+#endif // Q_OS_OHOS
 
 constexpr auto kSaveWindowPositionTimeout = crl::time(1000);
 
@@ -619,6 +633,9 @@ void MainWindow::activate() {
 }
 
 void MainWindow::updatePalette() {
+#ifdef Q_OS_OHOS
+	Platform::SendWindowBackgroundColor(st::windowBg->c.name());
+#endif // Q_OS_OHOS
 	Ui::ForceFullRepaint(this);
 
 	auto p = palette();
@@ -653,6 +670,13 @@ int MainWindow::computeMinHeight() const {
 }
 
 void MainWindow::refreshTitleWidget() {
+#ifdef Q_OS_OHOS
+	// The main window is always immersive: its chrome is drawn by
+	// Platform::MainWindow as floating controls over the content.
+	setNativeFrame(true);
+	_titleShadow.destroy();
+	return;
+#endif // Q_OS_OHOS
 	if (Ui::Platform::NativeWindowFrameSupported()
 		&& Core::App().settings().nativeWindowFrame()) {
 		setNativeFrame(true);
@@ -1013,11 +1037,17 @@ void MainWindow::launchDrag(
 	// We must not delete this at the end of this function, as this breaks DnD on Linux
 	auto drag = new QDrag(this);
 	KUrlMimeData::exportUrlsToPortal(data.get());
+#ifdef Q_OS_OHOS
+	LogDragDiagnostic(u"start formats="_q + data->formats().join(u',') + u"\n"_q);
+#endif // Q_OS_OHOS
 	drag->setMimeData(data.release());
 	if (!pixmap.isNull()) {
 		drag->setPixmap(std::move(pixmap));
 	}
-	drag->exec(Qt::CopyAction);
+	const auto action = drag->exec(Qt::CopyAction);
+#ifdef Q_OS_OHOS
+	LogDragDiagnostic(u"result action="_q + QString::number(int(action)) + u"\n"_q);
+#endif // Q_OS_OHOS
 
 	// We don't receive mouseReleaseEvent when drag is finished.
 	ClickHandler::unpressed();

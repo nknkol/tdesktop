@@ -159,6 +159,9 @@ public:
 	void setGeometryWithTopMoved(const QRect &newGeometry, int topDelta);
 
 	void windowShown();
+#ifdef Q_OS_OHOS
+	void setOhosTopPlayerHeight(int height);
+#endif // Q_OS_OHOS
 	[[nodiscard]] bool markingMessagesRead() const;
 	[[nodiscard]] bool markingContentsRead() const;
 	bool skipItemRepaint();
@@ -950,6 +953,10 @@ private:
 	bool _inGrab = false;
 
 	int _topDelta = 0;
+
+#ifdef Q_OS_OHOS
+	int _ohosTopPlayerHeight = 0;
+#endif // Q_OS_OHOS
 
 	SendPaymentHelper _sendPayment;
 

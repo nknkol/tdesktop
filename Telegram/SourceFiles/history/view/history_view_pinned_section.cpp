@@ -510,6 +510,15 @@ void PinnedWidget::updateControlsGeometry() {
 		? std::nullopt
 		: base::make_optional(_scroll->scrollTop() + topDelta());
 	_topBar->resizeToWidth(contentWidth);
+#ifdef Q_OS_OHOS
+	const auto windowWidth = window()->width();
+	const auto rightEdge = mapTo(window(), QPoint(contentWidth, 0)).x();
+	const auto gap = std::max(windowWidth - rightEdge, 0);
+	const auto inset = (gap < st::windowControlsInset)
+		? (st::windowControlsInset - gap)
+		: 0;
+	_topBar->setRightInset(inset);
+#endif
 	_topBarShadow->resize(contentWidth, st::lineWidth);
 
 	const auto bottom = height() - _clearButton->height();

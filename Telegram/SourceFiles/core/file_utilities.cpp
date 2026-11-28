@@ -11,6 +11,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_account.h"
 #include "base/platform/base_platform_file_utilities.h"
 #include "platform/platform_file_utilities.h"
+#ifdef Q_OS_OHOS
+#include "platform/ohos/file_save_ohos.h"
+#endif // Q_OS_OHOS
 #include "core/application.h"
 #include "base/unixtime.h"
 #include "ui/delayed_activation.h"
@@ -29,6 +32,14 @@ bool filedialogGetSaveFile(
 		const QString &caption,
 		const QString &filter,
 		const QString &initialPath) {
+#ifdef Q_OS_OHOS
+	const auto staged = Platform::File::StagedPathForSave(initialPath);
+	if (!staged.isEmpty()) {
+		Platform::File::StartStagingWatch();
+		file = staged;
+		return true;
+	}
+#endif // Q_OS_OHOS
 	QStringList files;
 	QByteArray remoteContent;
 	Ui::PreventDelayedActivation();
@@ -170,6 +181,15 @@ QString DefaultDownloadPathFolder(not_null<Main::Session*> session) {
 }
 
 QString DefaultDownloadPath(not_null<Main::Session*> session) {
+#ifdef Q_OS_OHOS
+	const auto downloads = Platform::File::DownloadDirectory();
+	if (!downloads.isEmpty()) {
+		return downloads;
+	}
+	Platform::File::RequestDownloadDirectory();
+	Platform::File::StartStagingWatch();
+	return Platform::File::StagingDirectory();
+#else // Q_OS_OHOS
 	if (!Core::App().canReadDefaultDownloadPath()) {
 		return session->local().tempDirectory();
 	}
@@ -178,6 +198,7 @@ QString DefaultDownloadPath(not_null<Main::Session*> session) {
 		+ '/'
 		+ DefaultDownloadPathFolder(session)
 		+ '/';
+#endif // Q_OS_OHOS
 }
 
 namespace internal {

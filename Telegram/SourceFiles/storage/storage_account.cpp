@@ -40,6 +40,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "export/export_settings.h"
 #include "webview/webview_interface.h"
 #include "window/themes/window_theme.h"
+#ifdef Q_OS_OHOS
+#include "platform/ohos/specific_ohos.h"
+#endif
+
+#include <crl/crl_async.h>
 
 namespace Storage {
 namespace {
@@ -127,6 +132,26 @@ auto EmptyMessageDraftSources()
 	return cWorkingDir() + u"tdata/"_q;
 }
 
+#ifdef Q_OS_OHOS
+void RemoveLegacyCache(const QString &databasePath) {
+	auto existing = std::vector<QString>();
+	for (const auto &name : { "cache", "media_cache" }) {
+		auto path = databasePath + name;
+		if (QDir(path).exists()) {
+			existing.push_back(std::move(path));
+		}
+	}
+	if (existing.empty()) {
+		return;
+	}
+	crl::async([paths = std::move(existing)] {
+		for (const auto &path : paths) {
+			QDir(path).removeRecursively();
+		}
+	});
+}
+#endif
+
 [[nodiscard]] QString ComputeDatabasePath(const QString &dataName) {
 	return BaseGlobalPath()
 		+ "user_" + dataName
@@ -138,6 +163,34 @@ auto EmptyMessageDraftSources()
 [[nodiscard]] QString LegacyTempDirectory() {
 	return cWorkingDir() + u"tdata/tdld/"_q;
 }
+
+[[nodiscard]] QString TempDirectoryPath(const QString &dataName) {
+#ifdef Q_OS_OHOS
+	return psAppCachePath() + dataName + u"/temp/"_q;
+#else // Q_OS_OHOS
+	return BaseGlobalPath() + "temp_" + dataName + QChar('/');
+#endif // Q_OS_OHOS
+}
+
+#ifdef Q_OS_OHOS
+void RemoveLegacyTemp(const QString &dataName) {
+	auto existing = std::vector<QString>();
+	const auto legacyTemp = BaseGlobalPath() + "temp_" + dataName + QChar('/');
+	for (const auto &path : { legacyTemp, LegacyTempDirectory() }) {
+		if (QDir(path).exists()) {
+			existing.push_back(path);
+		}
+	}
+	if (existing.empty()) {
+		return;
+	}
+	crl::async([paths = std::move(existing)] {
+		for (const auto &path : paths) {
+			QDir(path).removeRecursively();
+		}
+	});
+}
+#endif // Q_OS_OHOS
 
 [[nodiscard]] std::pair<quint64, quint64> SerializeSuggest(
 		SuggestOptions options) {
@@ -173,7 +226,7 @@ Account::Account(not_null<Main::Account*> owner, const QString &dataName)
 , _dataName(dataName)
 , _dataNameKey(ComputeDataNameKey(dataName))
 , _basePath(BaseGlobalPath() + ToFilePart(_dataNameKey) + QChar('/'))
-, _tempPath(BaseGlobalPath() + "temp_" + _dataName + QChar('/'))
+, _tempPath(TempDirectoryPath(_dataName))
 , _databasePath(ComputeDatabasePath(dataName))
 , _cacheTotalSizeLimit(Database::Settings().totalSizeLimit)
 , _cacheBigFileTotalSizeLimit(Database::Settings().totalSizeLimit)
@@ -183,6 +236,11 @@ Account::Account(not_null<Main::Account*> owner, const QString &dataName)
 , _writePrefsTimer([=] { writePrefs(); })
 , _writeLocationsTimer([=] { writeLocations(); })
 , _writeSearchSuggestionsTimer([=] { writeSearchSuggestions(); }) {
+#ifdef Q_OS_OHOS
+	RemoveLegacyCache(_databasePath);
+	RemoveLegacyTemp(_dataName);
+#endif
+	QDir().mkpath(_tempPath);
 }
 
 Account::~Account() {
@@ -1835,7 +1893,11 @@ EncryptionKey Account::cacheBigFileKey() const {
 QString Account::cachePath() const {
 	Expects(!_databasePath.isEmpty());
 
+#ifdef Q_OS_OHOS
+	return psAppCachePath() + _dataName + u"/media"_q;
+#else
 	return _databasePath + "cache";
+#endif
 }
 
 Cache::Database::Settings Account::cacheSettings() const {
@@ -1871,7 +1933,11 @@ void Account::updateCacheSettings(
 QString Account::cacheBigFilePath() const {
 	Expects(!_databasePath.isEmpty());
 
+#ifdef Q_OS_OHOS
+	return psAppCachePath() + _dataName + u"/big"_q;
+#else
 	return _databasePath + "media_cache";
+#endif
 }
 
 Cache::Database::Settings Account::cacheBigFileSettings() const {

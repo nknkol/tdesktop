@@ -11,11 +11,28 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Platform {
 
+class WindowControls;
+class DragArea;
+
 class MainWindow : public Window::MainWindow {
 public:
 	explicit MainWindow(not_null<Window::Controller*> controller);
 
 	void updateWindowIcon() override;
+	void unreadCounterChangedHook() override;
+
+protected:
+	void resizeEvent(QResizeEvent *e) override;
+	void showEvent(QShowEvent *e) override;
+	void closeWithoutDestroy() override;
+
+private:
+	void updateWindowControls();
+
+	WindowControls *_controls = nullptr;
+	DragArea *_dragArea = nullptr;
+	bool _hiddenToStatusBar = false;
+
 };
 
 [[nodiscard]] int32 ScreenNameChecksum(const QString &name);

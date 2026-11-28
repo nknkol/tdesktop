@@ -29,6 +29,13 @@ template <typename Widget>
 class FadeWrapScaled;
 } // namespace Ui
 
+#ifdef Q_OS_OHOS
+namespace Platform {
+class WindowControls;
+class DragArea;
+} // namespace Platform
+#endif // Q_OS_OHOS
+
 namespace Iv::Markdown {
 
 class Controller final {
@@ -141,6 +148,10 @@ private:
 	OpenOptions _options;
 	std::shared_ptr<QVariant> _clickHandlerContextRef;
 	std::unique_ptr<Ui::RpWindow> _window;
+#ifdef Q_OS_OHOS
+	Platform::WindowControls *_windowControls = nullptr;
+	Platform::DragArea *_windowDragArea = nullptr;
+#endif // Q_OS_OHOS
 	std::unique_ptr<Ui::RpWidget> _subtitleWrap;
 	std::unique_ptr<Ui::FlatLabel> _subtitle;
 	Ui::Animations::Simple _subtitleBackShift;

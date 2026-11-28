@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_chat.h"
 
 #include "core/application.h"
+#include "core/sharing_restrictions.h"
 #include "data/data_user.h"
 #include "data/data_channel.h"
 #include "data/data_session.h"
@@ -64,6 +65,9 @@ ChatAdminRightsInfo ChatData::defaultAdminRights(not_null<UserData*> user) {
 }
 
 bool ChatData::allowsForwarding() const {
+	if (Core::SharingRestrictionsDisabled()) {
+		return true;
+	}
 	return !(flags() & Flag::NoForwards);
 }
 

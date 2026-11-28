@@ -80,6 +80,8 @@ settings.local.json
 /harmonyos/**/build/
 /harmonyos/**/oh_modules/
 /harmonyos/entry/libs/
+/harmonyos/.bitfun/
+/logs/
 /build-deps-ohos/build/
 /build-deps-ohos/install/
 /build-node-addon-api/
