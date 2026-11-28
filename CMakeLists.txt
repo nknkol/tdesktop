@@ -36,6 +36,10 @@ if (APPLE)
     set(QT_NO_PRIVATE_MODULE_WARNING ON)
 endif()
 
+if (DESKTOP_APP_OHOS)
+    add_compile_definitions(Q_OS_OHOS)
+endif()
+
 if (configuration_types_init
     AND CMAKE_CONFIGURATION_TYPES
     AND NOT MinSizeRel IN_LIST CMAKE_CONFIGURATION_TYPES)
