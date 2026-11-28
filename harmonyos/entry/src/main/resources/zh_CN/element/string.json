@@ -19,6 +19,18 @@
         {
             "name": "qt_permission_reason_system_float_window",
             "value": "Used to display windows on top of other applications."
+        },
+        {
+            "name": "permission_reason_microphone",
+            "value": "用于录制语音消息和在通话中提供音频。"
+        },
+        {
+            "name": "permission_reason_downloads",
+            "value": "用于把下载的文件保存到下载文件夹。"
+        },
+        {
+            "name": "permission_reason_camera",
+            "value": "用于在视频通话中提供视频。"
         }
     ]
 }

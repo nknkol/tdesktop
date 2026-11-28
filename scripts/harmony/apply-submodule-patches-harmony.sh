@@ -20,6 +20,12 @@ require_dir() {
 	fi
 }
 
+require_git_worktree() {
+	if ! git -C "$1" rev-parse --git-dir >/dev/null 2>&1; then
+		die "missing git worktree: $1"
+	fi
+}
+
 source_for_module() {
 	case "$1" in
 	cmake)
@@ -54,8 +60,18 @@ apply_patch_file() {
 	local patch="$2"
 	local source
 	source="$(source_for_module "$module")"
-	require_dir "$source/.git"
+	require_dir "$source"
+	require_git_worktree "$source"
 	require_file "$patch"
+	if [[ "$module" == lib_webrtc \
+		&& -f "$source/webrtc/platform/ohos/webrtc_environment_ohos.cpp" \
+		&& -f "$source/webrtc/platform/ohos/webrtc_environment_ohos.h" ]] \
+		&& grep -q 'DESKTOP_APP_OHOS' "$source/CMakeLists.txt" \
+		&& grep -q 'OH_AudioStreamBuilder_Create' \
+			"$source/webrtc/details/webrtc_openal_adm.cpp"; then
+		log "skip already applied submodule $module/${patch##*/}"
+		return
+	fi
 	if git -C "$source" apply --check "$patch" >/dev/null 2>&1; then
 		log "apply submodule $module/${patch##*/}"
 		git -C "$source" apply "$patch"

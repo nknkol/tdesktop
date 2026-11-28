@@ -19,6 +19,18 @@
         {
             "name": "qt_permission_reason_system_float_window",
             "value": "Used to display windows on top of other applications."
+        },
+        {
+            "name": "permission_reason_microphone",
+            "value": "Used to record voice messages and provide audio during calls."
+        },
+        {
+            "name": "permission_reason_downloads",
+            "value": "Used to save downloaded files into the Downloads folder."
+        },
+        {
+            "name": "permission_reason_camera",
+            "value": "Used to provide video during video calls."
         }
     ]
 }

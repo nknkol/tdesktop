@@ -1,1 +1,4 @@
 0001-ohos-platform-compatibility.patch
+0002-ohos-camerakit-device-enumeration.patch
+0003-ohos-use-poll-for-high-file-descriptors.patch
+0004-ohos-camerakit-video-capture.patch

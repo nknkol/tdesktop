@@ -1,34 +1,3 @@
-From dc1d266972d4a563e79d5c646c4f0278c370ff4f Mon Sep 17 00:00:00 2001
-From: Codex <codex@openai.com>
-Date: Sat, 18 Jul 2026 21:54:29 +0800
-Subject: [PATCH] Add OHOS base platform stubs
-
----
- CMakeLists.txt                                |  31 +++++
- base/platform/base_platform_info.h            |   2 +
- .../ohos/base_battery_saving_ohos.cpp         |  26 ++++
- .../ohos/base_file_utilities_ohos.cpp         |  77 ++++++++++++
- .../ohos/base_global_shortcuts_ohos.cpp       |  33 ++++++
- base/platform/ohos/base_haptic_ohos.cpp       |  18 +++
- base/platform/ohos/base_info_ohos.cpp         |  74 ++++++++++++
- base/platform/ohos/base_info_ohos.h           |  41 +++++++
- base/platform/ohos/base_last_input_ohos.cpp   |  15 +++
- .../ohos/base_power_save_blocker_ohos.cpp     |  20 ++++
- .../ohos/base_system_media_controls_ohos.cpp  | 111 ++++++++++++++++++
- base/platform/ohos/base_url_scheme_ohos.cpp   |  21 ++++
- base/screen_reader_state.cpp                  |   4 +-
- 13 files changed, 471 insertions(+), 2 deletions(-)
- create mode 100644 base/platform/ohos/base_battery_saving_ohos.cpp
- create mode 100644 base/platform/ohos/base_file_utilities_ohos.cpp
- create mode 100644 base/platform/ohos/base_global_shortcuts_ohos.cpp
- create mode 100644 base/platform/ohos/base_haptic_ohos.cpp
- create mode 100644 base/platform/ohos/base_info_ohos.cpp
- create mode 100644 base/platform/ohos/base_info_ohos.h
- create mode 100644 base/platform/ohos/base_last_input_ohos.cpp
- create mode 100644 base/platform/ohos/base_power_save_blocker_ohos.cpp
- create mode 100644 base/platform/ohos/base_system_media_controls_ohos.cpp
- create mode 100644 base/platform/ohos/base_url_scheme_ohos.cpp
-
 diff --git a/CMakeLists.txt b/CMakeLists.txt
 index bcf2d6a..a760048 100644
 --- a/CMakeLists.txt
@@ -445,10 +414,10 @@ index 0000000..66985eb
 +} // namespace base::Platform
 diff --git a/base/platform/ohos/base_system_media_controls_ohos.cpp b/base/platform/ohos/base_system_media_controls_ohos.cpp
 new file mode 100644
-index 0000000..896b964
+index 0000000..289f4ac
 --- /dev/null
 +++ b/base/platform/ohos/base_system_media_controls_ohos.cpp
-@@ -0,0 +1,111 @@
+@@ -0,0 +1,282 @@
 +// This file is part of Desktop App Toolkit,
 +// a set of libraries for developing nice desktop applications.
 +//
@@ -457,13 +426,119 @@ index 0000000..896b964
 +//
 +#include "base/platform/base_platform_system_media_controls.h"
 +
-+namespace base::Platform {
++#include "base/platform/ohos/base_system_media_controls_ohos.h"
 +
-+struct SystemMediaControls::Private {
-+	rpl::event_stream<Command> commandRequests;
++#include <QtCore/QBuffer>
++#include <QtCore/QJsonValue>
++#include <QtGui/QImage>
++
++#include <algorithm>
++
++namespace base::Platform {
++namespace {
++
++constexpr auto kArtworkSize = 256;
++constexpr auto kArtworkQuality = 80;
++constexpr auto kMaxArtworkBytes = 128 * 1024;
++
++[[nodiscard]] QString StatusName(SystemMediaControls::PlaybackStatus status) {
++	switch (status) {
++	case SystemMediaControls::PlaybackStatus::Playing:
++		return u"playing"_q;
++	case SystemMediaControls::PlaybackStatus::Paused:
++		return u"paused"_q;
++	case SystemMediaControls::PlaybackStatus::Stopped:
++		return u"stopped"_q;
++	}
++	return u"stopped"_q;
++}
++
++[[nodiscard]] QString LoopName(SystemMediaControls::LoopStatus status) {
++	switch (status) {
++	case SystemMediaControls::LoopStatus::Track:
++		return u"track"_q;
++	case SystemMediaControls::LoopStatus::Playlist:
++		return u"playlist"_q;
++	case SystemMediaControls::LoopStatus::None:
++		return u"none"_q;
++	}
++	return u"none"_q;
++}
++
++[[nodiscard]] SystemMediaControls::Command CommandFromName(
++		const QString &name) {
++	using Command = SystemMediaControls::Command;
++	if (name == u"playpause"_q) {
++		return Command::PlayPause;
++	} else if (name == u"play"_q) {
++		return Command::Play;
++	} else if (name == u"pause"_q) {
++		return Command::Pause;
++	} else if (name == u"next"_q) {
++		return Command::Next;
++	} else if (name == u"previous"_q) {
++		return Command::Previous;
++	} else if (name == u"stop"_q) {
++		return Command::Stop;
++	} else if (name == u"quit"_q) {
++		return Command::Quit;
++	} else if (name == u"raise"_q) {
++		return Command::Raise;
++	}
++	return Command::None;
++}
++
++[[nodiscard]] QString EncodeArtwork(const QImage &image) {
++	if (image.isNull()) {
++		return {};
++	}
++	auto bytes = QByteArray();
++	auto buffer = QBuffer(&bytes);
++	if (!buffer.open(QIODevice::WriteOnly)) {
++		return {};
++	}
++	const auto scaled = image.scaled(
++		kArtworkSize,
++		kArtworkSize,
++		Qt::KeepAspectRatio,
++		Qt::SmoothTransformation);
++	if (!scaled.save(&buffer, "JPG", kArtworkQuality)
++		|| bytes.size() > kMaxArtworkBytes) {
++		return {};
++	}
++	return QString::fromLatin1(bytes.toBase64());
++}
++
++struct Shared {
++	rpl::event_stream<SystemMediaControls::Command> commandRequests;
 +	rpl::event_stream<float64> seekRequests;
 +	rpl::event_stream<float64> volumeChangeRequests;
 +	rpl::event_stream<> updatePositionRequests;
++	OhosMediaControlsUpdate send;
++};
++
++[[nodiscard]] Shared &State() {
++	static auto result = Shared();
++	return result;
++}
++
++} // namespace
++
++struct SystemMediaControls::Private {
++	bool enabled = false;
++	bool isNextEnabled = false;
++	bool isPreviousEnabled = false;
++	bool isPlayPauseEnabled = false;
++	bool isStopEnabled = false;
++	PlaybackStatus status = PlaybackStatus::Stopped;
++	LoopStatus loop = LoopStatus::None;
++	bool shuffle = false;
++	QString applicationName;
++	QString title;
++	QString artist;
++	QString artwork;
++	int duration = 0;
++	int position = 0;
 +};
 +
 +SystemMediaControls::SystemMediaControls()
@@ -473,82 +548,123 @@ index 0000000..896b964
 +SystemMediaControls::~SystemMediaControls() = default;
 +
 +bool SystemMediaControls::init() {
-+	return false;
++	return true;
 +}
 +
 +void SystemMediaControls::setApplicationName(const QString &name) {
++	_private->applicationName = name;
 +}
 +
 +void SystemMediaControls::setEnabled(bool enabled) {
++	_private->enabled = enabled;
 +}
 +
 +void SystemMediaControls::setIsNextEnabled(bool value) {
++	_private->isNextEnabled = value;
 +}
 +
 +void SystemMediaControls::setIsPreviousEnabled(bool value) {
++	_private->isPreviousEnabled = value;
 +}
 +
 +void SystemMediaControls::setIsPlayPauseEnabled(bool value) {
++	_private->isPlayPauseEnabled = value;
 +}
 +
 +void SystemMediaControls::setIsStopEnabled(bool value) {
++	_private->isStopEnabled = value;
 +}
 +
 +void SystemMediaControls::setPlaybackStatus(PlaybackStatus status) {
++	_private->status = status;
 +}
 +
 +void SystemMediaControls::setLoopStatus(LoopStatus status) {
++	_private->loop = status;
 +}
 +
 +void SystemMediaControls::setShuffle(bool value) {
++	_private->shuffle = value;
 +}
 +
 +void SystemMediaControls::setTitle(const QString &title) {
++	_private->title = title;
 +}
 +
 +void SystemMediaControls::setArtist(const QString &artist) {
++	_private->artist = artist;
 +}
 +
 +void SystemMediaControls::setThumbnail(const QImage &thumbnail) {
++	_private->artwork = EncodeArtwork(thumbnail);
 +}
 +
 +void SystemMediaControls::setDuration(int duration) {
++	_private->duration = duration;
 +}
 +
 +void SystemMediaControls::setPosition(int position) {
++	_private->position = position;
 +}
 +
 +void SystemMediaControls::setVolume(float64 volume) {
 +}
 +
 +void SystemMediaControls::clearThumbnail() {
++	_private->artwork = {};
 +}
 +
 +void SystemMediaControls::clearMetadata() {
++	_private->title = {};
++	_private->artist = {};
++	_private->artwork = {};
++	_private->duration = 0;
++	_private->position = 0;
 +}
 +
 +void SystemMediaControls::updateDisplay() {
++	auto &state = State();
++	if (!state.send) {
++		return;
++	}
++	const auto &data = *_private;
++	state.send(QJsonObject{
++		{ u"enabled"_q, data.enabled },
++		{ u"applicationName"_q, data.applicationName },
++		{ u"title"_q, data.title },
++		{ u"artist"_q, data.artist },
++		{ u"artwork"_q, data.artwork },
++		{ u"status"_q, StatusName(data.status) },
++		{ u"loop"_q, LoopName(data.loop) },
++		{ u"shuffle"_q, data.shuffle },
++		{ u"duration"_q, data.duration },
++		{ u"position"_q, data.position },
++		{ u"next"_q, data.isNextEnabled },
++		{ u"previous"_q, data.isPreviousEnabled },
++		{ u"playPause"_q, data.isPlayPauseEnabled },
++		{ u"stop"_q, data.isStopEnabled },
++	});
 +}
 +
 +auto SystemMediaControls::commandRequests() const
 +-> rpl::producer<SystemMediaControls::Command> {
-+	return _private->commandRequests.events();
++	return State().commandRequests.events();
 +}
 +
 +rpl::producer<float64> SystemMediaControls::seekRequests() const {
-+	return _private->seekRequests.events();
++	return State().seekRequests.events();
 +}
 +
 +rpl::producer<float64> SystemMediaControls::volumeChangeRequests() const {
-+	return _private->volumeChangeRequests.events();
++	return State().volumeChangeRequests.events();
 +}
 +
 +rpl::producer<> SystemMediaControls::updatePositionRequests() const {
-+	return _private->updatePositionRequests.events();
++	return State().updatePositionRequests.events();
 +}
 +
 +bool SystemMediaControls::seekingSupported() const {
-+	return false;
++	return true;
 +}
 +
 +bool SystemMediaControls::volumeSupported() const {
@@ -556,16 +672,66 @@ index 0000000..896b964
 +}
 +
 +bool SystemMediaControls::Supported() {
-+	return false;
++	return true;
 +}
++
++void SetOhosMediaControlsUpdate(OhosMediaControlsUpdate callback) {
++	State().send = std::move(callback);
++}
++
++void HandleOhosMediaControlsCommand(const QJsonObject &event) {
++	auto &state = State();
++	const auto command = event.value(u"command"_q).toString();
++	if (command == u"seek"_q) {
++		const auto position = event.value(u"position"_q).toDouble();
++		const auto duration = event.value(u"duration"_q).toDouble();
++		if (duration > 0.) {
++			auto progress = std::clamp(position / duration, 0., 1.);
++			state.seekRequests.fire(std::move(progress));
++		}
++	} else if (command == u"position"_q) {
++		state.updatePositionRequests.fire({});
++	} else {
++		auto value = CommandFromName(command);
++		if (value != SystemMediaControls::Command::None) {
++			state.commandRequests.fire(std::move(value));
++		}
++	}
++}
++
++} // namespace base::Platform
+diff --git a/base/platform/ohos/base_system_media_controls_ohos.h b/base/platform/ohos/base_system_media_controls_ohos.h
+new file mode 100644
+index 0000000..8a6dab9
+--- /dev/null
++++ b/base/platform/ohos/base_system_media_controls_ohos.h
+@@ -0,0 +1,20 @@
++// This file is part of Desktop App Toolkit,
++// a set of libraries for developing nice desktop applications.
++//
++// For license and copyright information please follow this link:
++// https://github.com/desktop-app/legal/blob/master/LEGAL
++//
++#pragma once
++
++#include <QtCore/QJsonObject>
++
++#include <functional>
++
++namespace base::Platform {
++
++using OhosMediaControlsUpdate = std::function<void(const QJsonObject &state)>;
++
++void SetOhosMediaControlsUpdate(OhosMediaControlsUpdate callback);
++void HandleOhosMediaControlsCommand(const QJsonObject &event);
 +
 +} // namespace base::Platform
 diff --git a/base/platform/ohos/base_url_scheme_ohos.cpp b/base/platform/ohos/base_url_scheme_ohos.cpp
 new file mode 100644
-index 0000000..65cf32d
+index 0000000..cb4c04b
 --- /dev/null
 +++ b/base/platform/ohos/base_url_scheme_ohos.cpp
-@@ -0,0 +1,21 @@
+@@ -0,0 +1,28 @@
 +// This file is part of Desktop App Toolkit,
 +// a set of libraries for developing nice desktop applications.
 +//
@@ -575,9 +741,16 @@ index 0000000..65cf32d
 +#include "base/platform/base_platform_url_scheme.h"
 +
 +namespace base::Platform {
++namespace {
++
++bool DeclaredProtocol(const QString &protocol) {
++	return (protocol == u"tg"_q) || (protocol == u"tonsite"_q);
++}
++
++} // namespace
 +
 +bool CheckUrlScheme(const UrlSchemeDescriptor &descriptor) {
-+	return false;
++	return DeclaredProtocol(descriptor.protocol);
 +}
 +
 +void RegisterUrlScheme(const UrlSchemeDescriptor &descriptor) {
@@ -609,6 +782,3 @@ index 2eab96a..ca26bcf 100644
  	static auto instance = Platform::LinuxScreenReaderState();
  #else // Q_OS_MAC || Q_OS_WIN || Q_OS_LINUX
  	static auto instance = GeneralScreenReaderState();
--- 
-2.55.0
-

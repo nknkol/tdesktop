@@ -1,0 +1,120 @@
+diff --git a/src/plugins/platforms/ohos/qohosplatformwindow.cpp b/src/plugins/platforms/ohos/qohosplatformwindow.cpp
+index a94bf121457..0bad76d4d8b 100644
+--- a/src/plugins/platforms/ohos/qohosplatformwindow.cpp
++++ b/src/plugins/platforms/ohos/qohosplatformwindow.cpp
+@@ -652,6 +652,17 @@ QSize QOhosPlatformWindow::lastReportedWindowSize() const
+         QHighDpi::toNativeWindowGeometry(qt_window_private(window())->geometry, window()).size());
+ }
+ 
++void QOhosPlatformWindow::adoptWindowGeometryFromOhos(
++    const QRect &nativeWindowDrawGeometry,
++    const QRect &nativeWindowFrameGeometry)
++{
++    if (!nativeWindowDrawGeometry.isValid() || !nativeWindowFrameGeometry.isValid())
++        return;
++
++    m_lastRequestedWindowFrameGeometry = nativeWindowFrameGeometry;
++    setWindowGeometryFromOhos(nativeWindowDrawGeometry);
++}
++
+ void QOhosPlatformWindow::notifyWindowDestroyedFromOhos()
+ {
+     m_displayId.reset();
+diff --git a/src/plugins/platforms/ohos/qohosplatformwindow.h b/src/plugins/platforms/ohos/qohosplatformwindow.h
+index 680a1ec731f..2473be16242 100644
+--- a/src/plugins/platforms/ohos/qohosplatformwindow.h
++++ b/src/plugins/platforms/ohos/qohosplatformwindow.h
+@@ -28,6 +28,8 @@ class QOhosView;
+ 
+ class QOhosPlatformWindow: public QPlatformWindow, public QNativeInterface::Private::QOhosWindow, public QNativeInterface::QHarmonyWindow
+ {
++    friend class QOhosView;
++
+ public:
+     enum class DecorationPreset {
+         Standard,
+@@ -133,6 +135,9 @@ protected:
+     void setSafeAreaMarginsFromOhos(const QMargins &margins);
+     void setExposedFromOhos(bool exposed);
+     void setDisplayIdFromOhos(std::optional<QOhosDisplayInfo::JsDisplayId> displayId);
++    void adoptWindowGeometryFromOhos(
++        const QRect &nativeWindowDrawGeometry,
++        const QRect &nativeWindowFrameGeometry);
+     void setWindowGeometryFromOhos(const QRect &nativeWindowDrawGeometry);
+     QSize lastReportedWindowSize() const;
+     void notifyWindowDestroyedFromOhos();
+diff --git a/src/plugins/platforms/ohos/render/qohosview.cpp b/src/plugins/platforms/ohos/render/qohosview.cpp
+index 31e2667fcac..8e7cdfa435e 100644
+--- a/src/plugins/platforms/ohos/render/qohosview.cpp
++++ b/src/plugins/platforms/ohos/render/qohosview.cpp
+@@ -407,6 +407,7 @@ std::shared_ptr<QOhosWindowProxy> QOhosView::tryCreateWindowProxyIfNeeded(ViewTy
+             Q_FUNC_INFO);
+             result = QOhosWindowProxy::createForExistingMainWindow(createInfo);
+             m_geometryPersistencePolicy = determineViewGeometryPersistencePolicy();
++            m_adoptExistingMainWindowGeometry = true;
+         } else {
+             QOhosWindowProxy::MainWindowCreateInfo createInfo;
+             createInfo.qWindowRef = QtOhos::QObjectThreadSafeRef(qWindow);
+@@ -1209,7 +1210,7 @@ void QOhosView::hide()
+     switch (viewType()) {
+     case ViewType::MainWindow:
+         hideMainWindow();
+-        break;
++        return;
+     case ViewType::FloatWindow:
+     case ViewType::SubWindow:
+     {
+@@ -1289,6 +1290,9 @@ void QOhosView::setNativeNodeVisibility(bool visible)
+ 
+ void QOhosView::hideMainWindow()
+ {
++    if (QOhosPlatformWindow::isWindowBeingClosedOrDestroyed(m_ownerWindow))
++        return;
++
+     if (m_ohosWindowProxy == nullptr) {
+         setNativeNodeVisibility(false);
+         return;
+@@ -1299,11 +1303,6 @@ void QOhosView::hideMainWindow()
+         return;
+     }
+ 
+-    if (QOhosPlatformWindow::isWindowBeingClosedOrDestroyed(m_ownerWindow)) {
+-        setNativeNodeVisibility(false);
+-        return;
+-    }
+-
+     m_ohosWindowProxy->minimize();
+     m_lastMainWindowHideMethod = WindowHideMethod::Minimize;
+ 
+@@ -1753,6 +1752,19 @@ void QOhosView::setOrResetWindowProxy(std::shared_ptr<QOhosWindowProxy> windowPr
+             QWindowProxyRegistry::instance().registerQWindowWithWindowProxy(ownerWindow(), *windowProxy))
+         : nullptr;
+     m_optLogicalParent = optLogicalParent;
++
++    if (m_adoptExistingMainWindowGeometry && m_ohosWindowProxy != nullptr) {
++        if (auto *platformWindow = QOhosPlatformWindow::fromQWindowOrNull(ownerWindow())) {
++            const auto geometry = viewGeometry();
++            if (geometry.displayId.has_value())
++                platformWindow->setDisplayIdFromOhos(geometry.displayId);
++            platformWindow->adoptWindowGeometryFromOhos(
++                geometry.geometry,
++                geometry.frameGeometry);
++        }
++    }
++    m_adoptExistingMainWindowGeometry = false;
++
+     syncWindowStateImmediate(WindowStateSyncReason::ViewTypeChanged);
+ }
+ 
+diff --git a/src/plugins/platforms/ohos/render/qohosview.h b/src/plugins/platforms/ohos/render/qohosview.h
+index 34e40fcefd7..9305e89fd35 100644
+--- a/src/plugins/platforms/ohos/render/qohosview.h
++++ b/src/plugins/platforms/ohos/render/qohosview.h
+@@ -299,6 +299,7 @@ private:
+     QPointer<QWindow> m_optLogicalParent;
+     std::optional<WindowHideMethod> m_lastMainWindowHideMethod;
+     ViewGeometryPersistencePolicy m_geometryPersistencePolicy = ViewGeometryPersistencePolicy::Ignore;
++    bool m_adoptExistingMainWindowGeometry = false;
+     std::shared_ptr<void> m_windowPropertiesProviderCallbacksHandle;
+     std::function<void()> m_optPostSurfaceDrawTask;
+     int m_pendingSelfMinimizeEchoes = 0;

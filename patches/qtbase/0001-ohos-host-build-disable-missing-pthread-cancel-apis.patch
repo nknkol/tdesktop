@@ -1,40 +1,40 @@
 diff --git a/src/corelib/io/qprocess_unix.cpp b/src/corelib/io/qprocess_unix.cpp
-index dd02429e395..3d16a177f45 100644
+index 58d582b2bb2..fdc5ef4a8a9 100644
 --- a/src/corelib/io/qprocess_unix.cpp
 +++ b/src/corelib/io/qprocess_unix.cpp
 @@ -64,7 +64,7 @@ __attribute__((weak))
  #endif
  extern char **environ;
-
--#ifdef Q_OS_OHOS
-+#if defined(Q_OS_OHOS) || defined(QT_OHOS_HOST_BUILD)
+ 
+-#ifdef Q_OS_HARMONY
++#if defined(Q_OS_HARMONY) || defined(QT_OHOS_HOST_BUILD)
  // OHOS SDK defines PTHREAD_CANCEL_DISABLE but lacks matching pthread_*() functions
  // Details in QTBUG-146708
  #  undef PTHREAD_CANCEL_DISABLE
 diff --git a/src/corelib/thread/qthread_unix.cpp b/src/corelib/thread/qthread_unix.cpp
-index df7610e9b22..4dc508c1cf3 100644
+index 7f5a5027124..c79f6411447 100644
 --- a/src/corelib/thread/qthread_unix.cpp
 +++ b/src/corelib/thread/qthread_unix.cpp
 @@ -60,7 +60,7 @@
  #include <sys/neutrino.h>
  #endif
-
--#if defined(Q_OS_OHOS)
-+#if defined(Q_OS_OHOS) || defined(QT_OHOS_HOST_BUILD)
+ 
+-#if defined(Q_OS_HARMONY)
++#if defined(Q_OS_HARMONY) || defined(QT_OHOS_HOST_BUILD)
  // OHOS SDK defines PTHREAD_CANCEL_DISABLE but lacks matching pthread_*() functions
  // Details in QTBUG-146708
  #  undef PTHREAD_CANCEL_DISABLE
-@@ -901,7 +901,7 @@ void QThread::start(Priority priority)
-
+@@ -924,7 +924,7 @@ void QThread::start(Priority priority)
+ 
  void QThread::terminate()
  {
--#if !defined(Q_OS_ANDROID) && !defined(Q_OS_OHOS)
-+#if !defined(Q_OS_ANDROID) && !defined(Q_OS_OHOS) && !defined(QT_OHOS_HOST_BUILD)
+-#if !defined(Q_OS_ANDROID) && !defined(Q_OS_HARMONY)
++#if !defined(Q_OS_ANDROID) && !defined(Q_OS_HARMONY) && !defined(QT_OHOS_HOST_BUILD)
      Q_D(QThread);
      QMutexLocker locker(&d->mutex);
-
-@@ -1106,4 +1106,3 @@ qos_class_t QThreadPrivate::nativeQualityOfServiceClass() const
+ 
+@@ -1129,4 +1129,3 @@ qos_class_t QThreadPrivate::nativeQualityOfServiceClass() const
  #endif // QT_CONFIG(thread)
-
+ 
  QT_END_NAMESPACE
 -

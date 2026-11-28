@@ -1,0 +1,38 @@
+diff --git a/webrtc/details/webrtc_environment_video_capture.cpp b/webrtc/details/webrtc_environment_video_capture.cpp
+index 0b38efc..0e784d7 100644
+--- a/webrtc/details/webrtc_environment_video_capture.cpp
++++ b/webrtc/details/webrtc_environment_video_capture.cpp
+@@ -6,6 +6,7 @@
+ //
+ #include "webrtc/details/webrtc_environment_video_capture.h"
+ 
++#include "base/debug_log.h"
+ #include "webrtc/webrtc_environment.h"
+ 
+ #include <api/task_queue/default_task_queue_factory.h>
+@@ -49,11 +50,12 @@ namespace {
+ 		return result;
+ 	}
+ 	const auto count = info->NumberOfDevices();
++	LOG((u"Media Camera: OHOS DeviceInfo count: %1"_q).arg(count));
+ 	for (auto i = uint32_t(); i != count; ++i) {
+ 		constexpr auto kLengthLimit = 256;
+ 		auto id = std::string(kLengthLimit, char(0));
+ 		auto name = std::string(kLengthLimit, char(0));
+-		info->GetDeviceName(
++		const auto nameResult = info->GetDeviceName(
+ 			i,
+ 			name.data(),
+ 			name.size(),
+@@ -61,6 +63,11 @@ namespace {
+ 			id.size());
+ 		const auto utfName = QString::fromUtf8(name.c_str());
+ 		const auto utfId = id[0] ? QString::fromUtf8(id.c_str()) : utfName;
++		LOG((u"Media Camera: OHOS DeviceInfo[%1] result=%2 name=%3 id=%4"_q)
++			.arg(i)
++			.arg(nameResult)
++			.arg(utfName)
++			.arg(utfId));
+ 		result.push_back({
+ 			.id = utfId,
+ 			.name = utfName,

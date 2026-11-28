@@ -1,0 +1,39 @@
+diff --git a/src/plugins/platforms/ohos/qohosjsmain.cpp b/src/plugins/platforms/ohos/qohosjsmain.cpp
+index 31256ba47ba..c44340c3b07 100644
+--- a/src/plugins/platforms/ohos/qohosjsmain.cpp
++++ b/src/plugins/platforms/ohos/qohosjsmain.cpp
+@@ -36,6 +36,8 @@
+ #include <limits>
+ #include <qohossinglethreadexecutor.h>
+ #include <qpa/qwindowsysteminterface.h>
++#include <QtGui/qguiapplication.h>
++#include <QtGui/qwindow.h>
+ #include <map>
+ #include <qohosapppermissions_p.h>
+ #include <qohosdeviceinfo_p.h>
+@@ -1757,6 +1759,17 @@ void quitApplicationFromJsThread()
+         });
+ }
+ 
++void reExposeVisibleWindows()
++{
++    const auto windows = QGuiApplication::topLevelWindows();
++    for (auto *window : windows) {
++        if (window->isVisible()) {
++            QWindowSystemInterface::handleExposeEvent(
++                window, QRegion(QRect(QPoint(0, 0), window->size())));
++        }
++    }
++}
++
+ void updateApplicationState(int state)
+ {
+     qOhosDebug(QtForOhos) << "QOhos updateApplicationState" << state;
+@@ -1779,6 +1792,7 @@ void updateApplicationState(int state)
+         QOhosEventDispatcherStopper::instance()->startAll();
+         QWindowSystemInterface::handleApplicationStateChanged(Qt::ApplicationState(state));
+         QOhosEventDispatcherStopper::instance()->goingToStop(false);
++        reExposeVisibleWindows();
+     }
+ }
+ 

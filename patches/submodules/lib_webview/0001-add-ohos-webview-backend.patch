@@ -1,0 +1,614 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 4b94509..ab44ce2 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -36,6 +36,10 @@ PRIVATE
+     webview/platform/linux/webview_linux_webkitgtk.cpp
+     webview/platform/linux/webview_linux_webkitgtk.h
+ 
++    webview/platform/ohos/webview_ohos.cpp
++    webview/platform/ohos/webview_ohos_host.cpp
++    webview/platform/ohos/webview_ohos_host.h
++
+     webview/platform/win/webview_win.cpp
+     webview/platform/win/webview_win.h
+     webview/platform/win/webview_windows_data_stream.cpp
+@@ -57,6 +61,21 @@ PUBLIC
+     desktop-app::lib_base
+ )
+ 
++if (DESKTOP_APP_OHOS)
++    remove_target_sources(lib_webview ${src_loc}
++        webview/platform/linux/webview_linux.cpp
++        webview/platform/linux/webview_linux.h
++        webview/platform/linux/webview_linux_compositor.cpp
++        webview/platform/linux/webview_linux_compositor.h
++        webview/platform/linux/webview_linux_http_server.cpp
++        webview/platform/linux/webview_linux_http_server.h
++        webview/platform/linux/webview_linux_webkitgtk.cpp
++        webview/platform/linux/webview_linux_webkitgtk.h
++        webview/platform/linux/webview_linux_webkitgtk_library.cpp
++        webview/platform/linux/webview_linux_webkitgtk_library.h
++    )
++endif()
++
+ if (WIN32)
+     nuget_add_webview(lib_webview)
+ elseif (LINUX)
+diff --git a/webview/platform/ohos/webview_ohos.cpp b/webview/platform/ohos/webview_ohos.cpp
+new file mode 100644
+index 0000000..a16a9c9
+--- /dev/null
++++ b/webview/platform/ohos/webview_ohos.cpp
+@@ -0,0 +1,328 @@
++// This file is part of Desktop App Toolkit,
++// a set of libraries for developing nice desktop applications.
++//
++// For license and copyright information please follow this link:
++// https://github.com/desktop-app/legal/blob/master/LEGAL
++//
++#include "webview/webview_interface.h"
++
++#include "webview/platform/ohos/webview_ohos_host.h"
++
++#include "base/debug_log.h"
++
++#include <QtCore/QJsonObject>
++#include <QtCore/QStringList>
++#include <QtGui/QGuiApplication>
++#include <QtGui/QPalette>
++#include <QtGui/QWindow>
++#include <QtWidgets/QVBoxLayout>
++#include <QtWidgets/QWidget>
++
++#include "webview/webview_dialog.h"
++
++#include <rpl/variable.h>
++
++#include <QtCore/QTimer>
++
++#include <vector>
++
++namespace Webview {
++namespace {
++
++using namespace OhosHost;
++
++[[nodiscard]] QString ToQt(const std::string &value) {
++	return QString::fromUtf8(value.data(), int(value.size()));
++}
++
++class OhosInstance final : public Interface {
++public:
++	explicit OhosInstance(Config config);
++	~OhosInstance() override;
++
++	void navigate(std::string url) override;
++	void navigateToData(std::string id) override;
++	void reload() override;
++	void init(std::string js) override;
++	void eval(std::string js) override;
++	void focus() override;
++	void setOpaqueBg(QColor opaqueBg) override;
++	[[nodiscard]] QWidget *widget() override;
++	void refreshNavigationHistoryState() override;
++	[[nodiscard]] rpl::producer<NavigationHistoryState>
++	navigationHistoryState() override;
++
++private:
++	void createWith(const QString &url);
++	void attachForeignWindow();
++	void handleEvent(const QJsonObject &event);
++	void applyOpaqueBg();
++	void showDialog(const QJsonObject &event);
++
++	Config _config;
++	const InstanceId _id = AllocateId();
++	QWidget *_holder = nullptr;
++	QWindow *_foreign = nullptr;
++	QWidget *_container = nullptr;
++	QString _initScript;
++	QString _pendingUrl;
++	QStringList _pendingEval;
++	quintptr _pendingHandle = 0;
++	int _attachAttempts = 0;
++	bool _created = false;
++	rpl::variable<NavigationHistoryState> _history;
++
++};
++
++OhosInstance::OhosInstance(Config config)
++: _config(std::move(config)) {
++	_holder = new QWidget(_config.parent);
++	_holder->setAttribute(Qt::WA_OpaquePaintEvent);
++	applyOpaqueBg();
++	refreshNavigationHistoryState();
++	_history = NavigationHistoryState();
++}
++
++OhosInstance::~OhosInstance() {
++	Destroy(_id);
++}
++
++void OhosInstance::showDialog(const QJsonObject &event) {
++	const auto kind = event.value(u"kind"_q).toString();
++	const auto requestId = int(event.value(u"requestId"_q).toInt());
++	if (!requestId) {
++		return;
++	}
++	auto args = DialogArgs();
++	args.parent = _holder;
++	args.type = (kind == u"confirm"_q)
++		? DialogType::Confirm
++		: (kind == u"prompt"_q)
++		? DialogType::Prompt
++		: DialogType::Alert;
++	args.text = event.value(u"message"_q).toString().toStdString();
++	args.value = event.value(u"value"_q).toString().toStdString();
++	args.url = event.value(u"url"_q).toString().toStdString();
++	const auto prompt = (args.type == DialogType::Prompt);
++	const auto respond = [=](DialogResult result) {
++		RespondDialog(_id, requestId, result.accepted, ToQt(result.text), prompt);
++	};
++	if (_config.asyncDialogHandler
++		&& _config.asyncDialogHandler(args, respond)) {
++		return;
++	}
++	respond(DefaultDialogHandler(std::move(args)));
++}
++
++void OhosInstance::applyOpaqueBg() {
++	auto palette = _holder->palette();
++	palette.setColor(QPalette::Window, _config.opaqueBg);
++	_holder->setPalette(palette);
++	_holder->setAutoFillBackground(true);
++}
++
++void OhosInstance::createWith(const QString &url) {
++	if (_created) {
++		return;
++	}
++	_created = true;
++	Create(_id, url, _initScript, [=](const QJsonObject &event) {
++		handleEvent(event);
++	});
++}
++
++void OhosInstance::attachForeignWindow() {
++	if (!_pendingHandle || !_holder || _container) {
++		return;
++	}
++	const auto window = _holder->window();
++	const auto handle = window ? window->windowHandle() : nullptr;
++	const auto ready = _holder->isVisible() && (!handle || handle->isExposed());
++	if (!ready && _attachAttempts++ < 20) {
++		QTimer::singleShot(25, _holder, [=] { attachForeignWindow(); });
++		return;
++	}
++	using ContentNodeToWindowId = quintptr (*)(void *content);
++	const auto factory = reinterpret_cast<ContentNodeToWindowId>(
++		QGuiApplication::platformFunction("ohos.contentNodeToWindowId"));
++	if (!factory) {
++		LOG(("ArkWeb Error: platform function is missing."));
++		return;
++	}
++	_foreign = QWindow::fromWinId(WId(factory(
++		reinterpret_cast<void*>(_pendingHandle))));
++	if (!_foreign) {
++		LOG(("ArkWeb Error: could not create a window for the node."));
++		return;
++	}
++	_container = QWidget::createWindowContainer(_foreign, _holder);
++	auto layout = _holder->layout();
++	if (!layout) {
++		layout = new QVBoxLayout(_holder);
++		layout->setContentsMargins(0, 0, 0, 0);
++		layout->setSpacing(0);
++	}
++	layout->addWidget(_container);
++	_container->show();
++	for (const auto &script : _pendingEval) {
++		Eval(_id, script);
++	}
++	_pendingEval.clear();
++}
++
++void OhosInstance::navigate(std::string url) {
++	const auto target = ToQt(url);
++	_pendingUrl = target;
++	if (!_created) {
++		createWith(target);
++	} else {
++		Navigate(_id, target);
++	}
++}
++
++void OhosInstance::navigateToData(std::string id) {
++}
++
++void OhosInstance::reload() {
++	if (_created) {
++		Reload(_id);
++	} else if (!_pendingUrl.isEmpty()) {
++		createWith(_pendingUrl);
++	}
++}
++
++void OhosInstance::init(std::string js) {
++	_initScript = ToQt(js);
++}
++
++void OhosInstance::eval(std::string js) {
++	const auto script = ToQt(js);
++	if (_created && _container) {
++		Eval(_id, script);
++	} else {
++		_pendingEval.push_back(script);
++	}
++}
++
++void OhosInstance::focus() {
++	if (!_holder) {
++		return;
++	}
++	_holder->setFocus(Qt::OtherFocusReason);
++	if (_foreign) {
++		_foreign->requestActivate();
++	}
++}
++
++void OhosInstance::setOpaqueBg(QColor opaqueBg) {
++	_config.opaqueBg = opaqueBg;
++	applyOpaqueBg();
++}
++
++QWidget *OhosInstance::widget() {
++	return _holder;
++}
++
++void OhosInstance::refreshNavigationHistoryState() {
++	if (_created) {
++		RequestHistory(_id);
++	}
++}
++
++rpl::producer<NavigationHistoryState> OhosInstance::navigationHistoryState() {
++	return _history.value();
++}
++
++void OhosInstance::handleEvent(const QJsonObject &event) {
++	const auto type = event.value(u"type"_q).toString();
++	if (type == u"webview.created"_q) {
++		const auto handle = quintptr(
++			qint64(event.value(u"handle"_q).toDouble()));
++		if (!handle) {
++			LOG(("ArkWeb Error: created event without a node handle."));
++			return;
++		} else if (!_holder) {
++			return;
++		}
++		_pendingHandle = handle;
++		attachForeignWindow();
++	} else if (type == u"webview.message"_q) {
++		if (_config.messageHandler) {
++			const auto json = event.value(u"json"_q).toString();
++			const auto source = event.value(u"url"_q).toString();
++			_config.messageHandler(Message{
++				json.toStdString(),
++				source.toStdString(),
++			});
++		}
++	} else if (type == u"webview.pageBegin"_q) {
++		const auto url = event.value(u"url"_q).toString();
++		if (_config.navigationStartHandler
++			&& !_config.navigationStartHandler(url.toStdString(), false)) {
++			Eval(_id, u"window.stop()"_q);
++		}
++	} else if (type == u"webview.dialog"_q) {
++		showDialog(event);
++	} else if (type == u"webview.download"_q) {
++		const auto url = event.value(u"url"_q).toString();
++		if (_config.downloadHandler && !url.isEmpty()) {
++			const auto disposition = event.value(
++				u"contentDisposition"_q).toString();
++			_config.downloadHandler(
++				url.toStdString(),
++				disposition.toStdString());
++		}
++	} else if (type == u"webview.newWindow"_q) {
++		const auto url = event.value(u"url"_q).toString();
++		if (_config.downloadHandler && !url.isEmpty()) {
++			_config.downloadHandler(url.toStdString(), std::string());
++		}
++	} else if (type == u"webview.pageEnd"_q) {
++		if (_config.navigationDoneHandler) {
++			_config.navigationDoneHandler(true);
++		}
++		refreshNavigationHistoryState();
++	} else if (type == u"webview.history"_q) {
++		auto state = NavigationHistoryState();
++		state.url = event.value(u"url"_q).toString().toStdString();
++		state.canGoBack = event.value(u"canGoBack"_q).toBool();
++		state.canGoForward = event.value(u"canGoForward"_q).toBool();
++		state.title = event.value(u"title"_q).toString().toStdString();
++		if (_history.current() != state) {
++			_history = state;
++		}
++	}
++}
++
++} // namespace
++
++Available Availability() {
++	return Available{
++		.error = Available::Error::None,
++		.customSchemeRequests = false,
++		.customRangeRequests = false,
++		.customReferer = false,
++		.details = "ArkWeb (HarmonyOS)",
++	};
++}
++
++bool SupportsEmbedAfterCreate() {
++	return true;
++}
++
++bool SeparateStorageIdSupported() {
++	return false;
++}
++
++std::unique_ptr<Interface> CreateInstance(Config config) {
++	return std::make_unique<OhosInstance>(std::move(config));
++}
++
++std::string GenerateStorageToken() {
++	return std::string();
++}
++
++void ClearStorageDataByToken(const std::string &token) {
++}
++
++} // namespace Webview
+diff --git a/webview/platform/ohos/webview_ohos_host.cpp b/webview/platform/ohos/webview_ohos_host.cpp
+new file mode 100644
+index 0000000..d13dde1
+--- /dev/null
++++ b/webview/platform/ohos/webview_ohos_host.cpp
+@@ -0,0 +1,144 @@
++// This file is part of Desktop App Toolkit,
++// a set of libraries for developing nice desktop applications.
++//
++// For license and copyright information please follow this link:
++// https://github.com/desktop-app/legal/blob/master/LEGAL
++//
++#include "webview/platform/ohos/webview_ohos_host.h"
++
++#include <crl/crl_on_main.h>
++
++#include <map>
++
++namespace Webview::OhosHost {
++namespace {
++
++Transport GlobalTransport;
++std::map<InstanceId, EventCallback> Callbacks;
++InstanceId LastId = 0;
++std::uint64_t OperationCounter = 1;
++char HandlerToken = 0;
++bool HandlerInstalled = false;
++
++[[nodiscard]] bool Send(
++		const QString &type,
++		InstanceId id,
++		const QString &url = QString(),
++		const QString &script = QString()) {
++	if (!GlobalTransport.send) {
++		return false;
++	}
++	auto command = QJsonObject();
++	command.insert(u"version"_q, 1);
++	command.insert(u"type"_q, type);
++	command.insert(u"operationId"_q, QString::number(OperationCounter++));
++	command.insert(u"id"_q, static_cast<qint64>(id));
++	if (!url.isEmpty()) {
++		command.insert(u"url"_q, url);
++	}
++	if (!script.isEmpty()) {
++		command.insert(u"init"_q, script);
++	}
++	return GlobalTransport.send(command);
++}
++
++void HandleEvent(const QJsonObject &event) {
++	const auto id = InstanceId(qint64(event.value(u"id"_q).toDouble()));
++	const auto i = Callbacks.find(id);
++	if (i != Callbacks.end() && i->second) {
++		i->second(event);
++	}
++}
++
++void EnsureHandler() {
++	if (HandlerInstalled || !GlobalTransport.addHandler) {
++		return;
++	}
++	HandlerInstalled = true;
++	GlobalTransport.addHandler(&HandlerToken, [] (const QJsonObject &event) {
++		const auto type = event.value(u"type"_q).toString();
++		if (!type.startsWith(u"webview."_q)) {
++			return false;
++		}
++		const auto copy = event;
++		crl::on_main([copy] {
++			HandleEvent(copy);
++		});
++		return true;
++	});
++}
++
++} // namespace
++
++void SetTransport(Transport transport) {
++	GlobalTransport = std::move(transport);
++	EnsureHandler();
++}
++
++InstanceId AllocateId() {
++	return ++LastId;
++}
++
++void Create(
++		InstanceId id,
++		const QString &url,
++		const QString &initScript,
++		EventCallback callback) {
++	EnsureHandler();
++	Callbacks[id] = std::move(callback);
++	(void)Send(u"webview.create"_q, id, url, initScript);
++}
++
++void Navigate(InstanceId id, const QString &url) {
++	(void)Send(u"webview.navigate"_q, id, url);
++}
++
++void Eval(InstanceId id, const QString &script) {
++	(void)Send(u"webview.eval"_q, id, QString(), script);
++}
++
++void Reload(InstanceId id) {
++	(void)Send(u"webview.reload"_q, id);
++}
++
++void GoBack(InstanceId id) {
++	(void)Send(u"webview.back"_q, id);
++}
++
++void GoForward(InstanceId id) {
++	(void)Send(u"webview.forward"_q, id);
++}
++
++void RequestHistory(InstanceId id) {
++	(void)Send(u"webview.history"_q, id);
++}
++
++void RespondDialog(
++		InstanceId id,
++		int requestId,
++		bool accepted,
++		const QString &text,
++		bool prompt) {
++	if (!GlobalTransport.send) {
++		return;
++	}
++	auto command = QJsonObject();
++	command.insert(u"version"_q, 1);
++	command.insert(u"type"_q, u"webview.dialogAnswer"_q);
++	command.insert(u"operationId"_q, QString::number(OperationCounter++));
++	command.insert(u"id"_q, static_cast<qint64>(id));
++	command.insert(u"requestId"_q, requestId);
++	command.insert(u"accepted"_q, accepted);
++	command.insert(u"isPrompt"_q, prompt);
++	if (!text.isEmpty()) {
++		command.insert(u"text"_q, text);
++	}
++	(void)GlobalTransport.send(command);
++}
++
++void Destroy(InstanceId id) {
++	Callbacks.erase(id);
++	(void)Send(u"webview.destroy"_q, id);
++}
++
++} // namespace Webview::OhosHost
+diff --git a/webview/platform/ohos/webview_ohos_host.h b/webview/platform/ohos/webview_ohos_host.h
+new file mode 100644
+index 0000000..769ce22
+--- /dev/null
++++ b/webview/platform/ohos/webview_ohos_host.h
+@@ -0,0 +1,51 @@
++// This file is part of Desktop App Toolkit,
++// a set of libraries for developing nice desktop applications.
++//
++// For license and copyright information please follow this link:
++// https://github.com/desktop-app/legal/blob/master/LEGAL
++//
++#pragma once
++
++#include "base/basic_types.h"
++
++#include <QtCore/QJsonObject>
++#include <QtCore/QString>
++
++#include <cstdint>
++
++namespace Webview::OhosHost {
++
++using InstanceId = std::uint64_t;
++using EventCallback = Fn<void(const QJsonObject &)>;
++using HandlerCallback = Fn<bool(const QJsonObject &)>;
++
++struct Transport {
++	Fn<bool(const QJsonObject &command)> send;
++	Fn<void(const void *token, HandlerCallback callback)> addHandler;
++	Fn<void(const void *token)> removeHandler;
++};
++
++void SetTransport(Transport transport);
++
++[[nodiscard]] InstanceId AllocateId();
++
++void Create(
++	InstanceId id,
++	const QString &url,
++	const QString &initScript,
++	EventCallback callback);
++void Navigate(InstanceId id, const QString &url);
++void Eval(InstanceId id, const QString &script);
++void Reload(InstanceId id);
++void GoBack(InstanceId id);
++void GoForward(InstanceId id);
++void RequestHistory(InstanceId id);
++void RespondDialog(
++	InstanceId id,
++	int requestId,
++	bool accepted,
++	const QString &text,
++	bool prompt);
++void Destroy(InstanceId id);
++
++} // namespace Webview::OhosHost
+diff --git a/webview/webview_embed.cpp b/webview/webview_embed.cpp
+index 9316eb5..4932292 100644
+--- a/webview/webview_embed.cpp
++++ b/webview/webview_embed.cpp
+@@ -66,6 +66,7 @@ bool Window::createWebView(QWidget *parent, const WindowConfig &config) {
+ 		.dialogHandler = dialogHandler(),
+ 		.asyncDialogHandler = asyncDialogHandler(),
+ 		.dataRequestHandler = dataRequestHandler(),
++		.downloadHandler = config.downloadHandler,
+ 		.dataProtocolOverride = config.dataProtocolOverride.toStdString(),
+ 		.userDataPath = config.storageId.path.toStdString(),
+ 		.userDataToken = config.storageId.token.toStdString(),
+diff --git a/webview/webview_embed.h b/webview/webview_embed.h
+index 82495bb..3c7fdef 100644
+--- a/webview/webview_embed.h
++++ b/webview/webview_embed.h
+@@ -47,6 +47,7 @@ struct WindowConfig {
+ 	QMargins windowMargins;
+ 	QSize initialSize;
+ 	QString shellMessageToken;
++	std::function<void(std::string url, std::string filename)> downloadHandler;
+ };
+ 
+ class Window final {
+diff --git a/webview/webview_interface.h b/webview/webview_interface.h
+index 17a715b..44ac804 100644
+--- a/webview/webview_interface.h
++++ b/webview/webview_interface.h
+@@ -154,6 +154,7 @@ struct Config {
+ 	std::function<DialogResult(DialogArgs)> dialogHandler;
+ 	AsyncDialogHandler asyncDialogHandler;
+ 	std::function<DataResult(DataRequest)> dataRequestHandler;
++	std::function<void(std::string url, std::string filename)> downloadHandler;
+ 	std::string dataProtocolOverride;
+ 	std::string userDataPath;
+ 	std::string userDataToken;

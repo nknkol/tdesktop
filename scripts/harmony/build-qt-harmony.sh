@@ -35,12 +35,15 @@ HOST_TOOLS_ROOT="${HOST_TOOLS_ROOT:-$BUILD_ROOT/build-host-tools/install}"
 RUNTIME_DEPS_DIR="${RUNTIME_DEPS_DIR:-$BUILD_ROOT/build-runtime-ohos/install}"
 QT_SRC_ROOT="${QT_SRC_ROOT:-$ROOT_DIR/third_party/qt}"
 QT_SRC="${QT_SRC:-$QT_SRC_ROOT/qtbase}"
+OLD_QT_SRC="${OLD_QT_SRC:-$ROOT_DIR/qtbase}"
 HOST_BUILD="${HOST_BUILD:-$BUILD_ROOT/build-qt-host}"
 OHOS_BUILD="${OHOS_BUILD:-$BUILD_ROOT/build-qt-ohos}"
 CLEAN=0
 BUILD_JOBS="${BUILD_JOBS:-$(nproc 2>/dev/null || echo 4)}"
 OHOS_ARCH="${OHOS_ARCH:-arm64-v8a}"
-export PATH="$HOST_TOOLS_ROOT/bin:$PATH"
+OHOS_SDK_ROOT="${OHOS_SDK_ROOT:-"$(brew --prefix ohos-sdk 2>/dev/null || true)"}"
+source "$SCRIPT_DIR/host-tools-harmony.sh"
+harmony_host_tools_init "$HOST_TOOLS_ROOT"
 
 # 源于 Harmonybrew 文档：TMPDIR 必须指向非 HMDFS 目录
 TMPDIR="${TMPDIR:-/data/storage/el2/base/files/tmp}"
@@ -51,6 +54,9 @@ log()    { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 warn()   { printf '\033[1;33mWARN:\033[0m %s\n' "$*" >&2; }
 die()    { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 require_cmd() { command -v "$1" >/dev/null 2>&1 || die "缺少命令: $1. brew install $1" }
+
+source "$SCRIPT_DIR/build-options-harmony.sh"
+setup_harmony_build_options Release
 
 usage() { sed -n '/^# 用法:/,/^$/p' "$0" | sed 's/^# //'; exit "${1:-0}"; }
 
@@ -63,6 +69,13 @@ ensure_cmake_source_matches() {
         cached="$(sed -n 's/^CMAKE_HOME_DIRECTORY:INTERNAL=//p' "$cache" | tail -n 1)"
     fi
     if [[ -n "$cached" && "$cached" != "$source" ]]; then
+        if [[ "$cached" == "$OLD_QT_SRC" ]]; then
+            log "  迁移 Qt build 源码路径: $cached → $source"
+            OLD_QT_SRC="$cached" repair_qt_metadata_source_paths "$build"
+            cached="$(sed -n 's/^CMAKE_HOME_DIRECTORY:INTERNAL=//p' "$cache" | tail -n 1)"
+        fi
+    fi
+    if [[ -n "$cached" && "$cached" != "$source" ]]; then
         die "$build was configured for $cached.
   Current source is $source.
   Re-run with --clean if you want to rebuild this Qt tree."
@@ -70,36 +83,52 @@ ensure_cmake_source_matches() {
 }
 
 repair_qt_metadata_source_paths() {
-    local prefix="$1"
-    local old_source="$ROOT_DIR/qtbase"
-    local new_source="$QT_SRC"
-    local roots=()
-    local root
-    local file
-    local files=()
-    if [[ "$old_source" == "$new_source" || ! -d "$prefix" ]]; then
+    QT_SRC="$QT_SRC" OLD_QT_SRC="$OLD_QT_SRC" "$SCRIPT_DIR/repair-qt-source-paths-harmony.sh" "$1"
+}
+
+compute_patch_series_fingerprint() {
+    local module="$1"
+    local series="$ROOT_DIR/patches/$module/series"
+    if [[ ! -f "$series" ]]; then
+        printf 'none\n'
         return 0
     fi
-    for root in \
-        "$prefix/lib/cmake" \
-        "$prefix/lib/pkgconfig" \
-        "$prefix/bin" \
-        "$prefix/mkspecs"
-    do
-        [[ -d "$root" ]] && roots+=("$root")
-    done
-    if (( ${#roots[@]} == 0 )); then
-        return 0
-    fi
-    while IFS= read -r file; do
-        files+=("$file")
-    done < <(grep -RIl -- "$old_source" "${roots[@]}" 2>/dev/null || true)
-    if (( ${#files[@]} == 0 )); then
-        return 0
-    fi
-    log "  修复 Qt metadata 源码路径: $old_source → $new_source"
-    OLD_QT_SOURCE="$old_source" NEW_QT_SOURCE="$new_source" \
-        perl -0pi -e 's{\Q$ENV{OLD_QT_SOURCE}\E}{$ENV{NEW_QT_SOURCE}}g' "${files[@]}"
+    (
+        printf 'module %s\n' "$module"
+        printf 'build-options %s\n' "$HARMONY_BUILD_OPTIONS_SIGNATURE"
+        while IFS= read -r entry || [[ -n "$entry" ]]; do
+            entry="${entry%%#*}"
+            entry="${entry#"${entry%%[![:space:]]*}"}"
+            entry="${entry%"${entry##*[![:space:]]}"}"
+            if [[ -z "$entry" ]]; then
+                continue
+            fi
+            local patch="$ROOT_DIR/patches/$module/$entry"
+            if [[ ! -f "$patch" ]]; then
+                die "missing patch file: $patch"
+            fi
+            printf 'patch %s\n' "$entry"
+            git -C "$ROOT_DIR" hash-object "$patch"
+        done < "$series"
+    ) | git hash-object --stdin
+}
+
+patch_fingerprint_file() {
+    printf '%s/.qtbase-patches.hash\n' "$1"
+}
+
+patch_fingerprint_matches() {
+    local build="$1"
+    local fingerprint="$2"
+    local fingerprint_file
+    fingerprint_file="$(patch_fingerprint_file "$build")"
+    [[ -f "$fingerprint_file" ]] && [[ "$(cat "$fingerprint_file")" == "$fingerprint" ]]
+}
+
+write_patch_fingerprint() {
+    local build="$1"
+    local fingerprint="$2"
+    printf '%s\n' "$fingerprint" > "$(patch_fingerprint_file "$build")"
 }
 
 # ── 参数解析 ────────────────────────────────────────────────
@@ -202,6 +231,7 @@ check_environment() {
     log "  Target:       $OHOS_TARGET"
     log "  Qt 源码:      $QT_SRC"
     log "  Jobs:         $BUILD_JOBS"
+    log "  编译选项:     $HARMONY_BUILD_OPTIONS_SIGNATURE"
     log "环境检查完成"
 }
 
@@ -213,9 +243,13 @@ build_host_qt() {
     local stamp="$HOST_BUILD/.done"
     local harmonydeployqt="$HOST_BUILD/bin/harmonydeployqt"
     if [[ -f "$stamp" && -x "$harmonydeployqt" ]] && [[ "$CLEAN" -eq 0 ]]; then
-        repair_qt_metadata_source_paths "$HOST_BUILD"
-        log "  已编译，跳过"
-        return 0
+        if patch_fingerprint_matches "$HOST_BUILD" "$QTBASE_PATCH_FINGERPRINT"; then
+            repair_qt_metadata_source_paths "$HOST_BUILD"
+            log "  已编译，跳过"
+            return 0
+        fi
+        log "  Qt patch 已变化，增量重编宿主 Qt"
+        rm -f "$stamp"
     fi
 
     [[ "$CLEAN" -eq 1 ]] && rm -rf "$HOST_BUILD"
@@ -230,6 +264,7 @@ build_host_qt() {
     # uname-is-linux 劫持 uname() + QT_QMAKE_TARGET_MKSPEC 双保险绕过平台检测。
     export LD_PRELOAD="$UNAME_SO"
 
+    env -u OHOS_SDK_ROOT -u OHOS_ARCH -u OHOS_NATIVE_ABI_LEVEL \
     cmake -B "$HOST_BUILD" -S "$QT_SRC" \
         -DQT_QMAKE_TARGET_MKSPEC=linux-clang \
         -DCMAKE_C_COMPILER="$OHOS_LLVM/clang" \
@@ -237,7 +272,8 @@ build_host_qt() {
         -DCMAKE_LIBRARY_PATH="$OHOS_SYSROOT_LIB" \
         -DCMAKE_C_FLAGS="-march=armv8-a+crypto -U__OHOS__ -D__MUSL__=1" \
         -DCMAKE_CXX_FLAGS="-march=armv8-a+crypto -U__OHOS__ -D__MUSL__=1 -D_LIBCPP_HAS_MUSL_LIBC -DQT_OHOS_HOST_BUILD" \
-        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
+        "${CMAKE_OPTIMIZATION_ARGS[@]}" \
         -DFEATURE_ohos=OFF \
         -DQT_BUILD_EXAMPLES=OFF \
         -DQT_BUILD_TESTS=OFF \
@@ -262,6 +298,7 @@ build_host_qt() {
 
     unset LD_PRELOAD
     touch "$stamp"
+    write_patch_fingerprint "$HOST_BUILD" "$QTBASE_PATCH_FINGERPRINT"
     repair_qt_metadata_source_paths "$HOST_BUILD"
     log "  宿主 Qt 编译完成 → $HOST_BUILD"
 }
@@ -273,16 +310,21 @@ build_ohos_qt() {
 
     local stamp="$OHOS_BUILD/.done"
     if [[ -f "$stamp" ]] && [[ "$CLEAN" -eq 0 ]]; then
-        repair_qt_metadata_source_paths "$OHOS_BUILD"
-        log "  已编译，跳过"
-        return 0
+        if patch_fingerprint_matches "$OHOS_BUILD" "$QTBASE_PATCH_FINGERPRINT"; then
+            repair_qt_metadata_source_paths "$OHOS_BUILD"
+            log "  已编译，跳过"
+            return 0
+        fi
+        log "  Qt patch 已变化，增量重编 OHOS Qt"
+        rm -f "$stamp"
     fi
 
     [[ "$CLEAN" -eq 1 ]] && rm -rf "$OHOS_BUILD"
     ensure_cmake_source_matches "$OHOS_BUILD" "$QT_SRC"
 
     cmake -B "$OHOS_BUILD" -S "$QT_SRC" \
-        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
+        "${CMAKE_OPTIMIZATION_ARGS[@]}" \
         -DOHOS_SDK_ROOT="$OHOS_SDK_ROOT" \
         -DOHOS_ARCH="$OHOS_ARCH" \
         -DOHOS_STL=c++_shared \
@@ -325,6 +367,7 @@ build_ohos_qt() {
     cmake --build "$OHOS_BUILD" --parallel "$BUILD_JOBS"
 
     touch "$stamp"
+    write_patch_fingerprint "$OHOS_BUILD" "$QTBASE_PATCH_FINGERPRINT"
     repair_qt_metadata_source_paths "$OHOS_BUILD"
     log "  OHOS Qt 编译完成 → $OHOS_BUILD"
 }
@@ -342,6 +385,8 @@ main() {
     echo ""
 
     QTBASE_SRC="$QT_SRC" "$SCRIPT_DIR/apply-qt-patches-harmony.sh"
+    QTBASE_PATCH_FINGERPRINT="$(compute_patch_series_fingerprint qtbase)"
+    export QTBASE_PATCH_FINGERPRINT
     check_environment
     build_host_qt
     build_ohos_qt

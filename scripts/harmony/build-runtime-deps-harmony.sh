@@ -25,10 +25,14 @@ EXPAT_VERSION="${EXPAT_VERSION:-2.8.2}"
 FREETYPE_VERSION="${FREETYPE_VERSION:-2.14.3}"
 FONTCONFIG_VERSION="${FONTCONFIG_VERSION:-2.17.1}"
 
-export PATH="$HOST_TOOLS_ROOT/bin:$PATH"
+source "$SCRIPT_DIR/host-tools-harmony.sh"
+harmony_host_tools_init "$HOST_TOOLS_ROOT"
 
 log() { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
+
+source "$SCRIPT_DIR/build-options-harmony.sh"
+setup_harmony_build_options Release
 
 require_file() {
 	if [[ ! -f "$1" ]]; then
@@ -99,8 +103,13 @@ setup_toolchain() {
 	export CC CXX AR RANLIB STRIP LD NM OBJDUMP
 	export PKG_CONFIG_LIBDIR="$INSTALL_DIR/lib/pkgconfig:$INSTALL_DIR/share/pkgconfig"
 	export PKG_CONFIG_PATH="$INSTALL_DIR/lib/pkgconfig:$INSTALL_DIR/share/pkgconfig"
-	export CFLAGS="${CFLAGS:-"-fPIC -O2"}"
-	export CXXFLAGS="${CXXFLAGS:-"-fPIC -O2"}"
+	if [[ -n "$OPT_FLAG" ]]; then
+		export CFLAGS="${CFLAGS:-"-fPIC"} $OPT_FLAG"
+		export CXXFLAGS="${CXXFLAGS:-"-fPIC"} $OPT_FLAG"
+	else
+		export CFLAGS="${CFLAGS:-"-fPIC -O2"}"
+		export CXXFLAGS="${CXXFLAGS:-"-fPIC -O2"}"
+	fi
 	export CPPFLAGS="${CPPFLAGS:-"-I$INSTALL_DIR/include"}"
 	export LDFLAGS="${LDFLAGS:-"-L$INSTALL_DIR/lib"}"
 
@@ -113,6 +122,7 @@ setup_toolchain() {
 	log "runtime prefix: $INSTALL_DIR"
 	log "host tools:     $HOST_TOOLS_ROOT/bin then PATH"
 	log "target:         $OHOS_TARGET"
+	log "build options:  $HARMONY_BUILD_OPTIONS_SIGNATURE"
 }
 
 set_origin_runpath() {
@@ -191,10 +201,12 @@ cmake_build_install() {
 		rm -rf "$build"
 	fi
 	cmake -S "$source" -B "$build" -G Ninja \
+		-DCMAKE_MAKE_PROGRAM="$HARMONY_NINJA" \
 		-DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN_FILE" \
 		-DOHOS_ARCH="$OHOS_ARCH" \
 		-DOHOS_STL=c++_shared \
-		-DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
+		"${CMAKE_OPTIMIZATION_ARGS[@]}" \
 		-DCMAKE_INSTALL_PREFIX="$INSTALL_DIR" \
 		-DCMAKE_PREFIX_PATH="$INSTALL_DIR" \
 		-DCMAKE_POSITION_INDEPENDENT_CODE=ON \
@@ -314,6 +326,10 @@ build_fontconfig() {
 	fi
 	mkdir -p "$BUILD_DIR"
 	{
+		local optimization_arg=""
+		if [[ -n "$OPT_FLAG" ]]; then
+			optimization_arg=", '$OPT_FLAG'"
+		fi
 		printf '[binaries]\n'
 		printf "c = ['%s', '--target=%s', '--sysroot=%s']\n" "$OHOS_LLVM/clang" "$OHOS_TARGET" "$OHOS_SYSROOT"
 		printf "cpp = ['%s', '--target=%s', '--sysroot=%s']\n" "$OHOS_LLVM/clang++" "$OHOS_TARGET" "$OHOS_SYSROOT"
@@ -328,7 +344,8 @@ build_fontconfig() {
 		printf '\n[properties]\n'
 		printf "pkg_config_libdir = ['%s/lib/pkgconfig', '%s/share/pkgconfig']\n" "$INSTALL_DIR" "$INSTALL_DIR"
 		printf '\n[built-in options]\n'
-		printf "c_args = ['-fPIC', '-I%s/include', '-I%s/include/freetype2']\n" "$INSTALL_DIR" "$INSTALL_DIR"
+		printf "c_args = ['-fPIC', '-I%s/include', '-I%s/include/freetype2'%s]\n" \
+			"$INSTALL_DIR" "$INSTALL_DIR" "$optimization_arg"
 		printf "c_link_args = ['-L%s/lib']\n" "$INSTALL_DIR"
 		printf "pkg_config_path = ['%s/lib/pkgconfig', '%s/share/pkgconfig']\n" "$INSTALL_DIR" "$INSTALL_DIR"
 	} > "$cross"
@@ -337,7 +354,7 @@ build_fontconfig() {
 	"$MESON_BIN" setup "$build" "$source" \
 		--cross-file "$cross" \
 		--prefix "$INSTALL_DIR" \
-		--buildtype release \
+		--buildtype "$MESON_BUILD_TYPE" \
 		--default-library shared \
 		-Dnls=disabled \
 		-Diconv=disabled \

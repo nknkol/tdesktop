@@ -1,0 +1,47 @@
+diff --git a/src/plugins/platforms/ohos/qohosplatformwindow.cpp b/src/plugins/platforms/ohos/qohosplatformwindow.cpp
+--- a/src/plugins/platforms/ohos/qohosplatformwindow.cpp
++++ b/src/plugins/platforms/ohos/qohosplatformwindow.cpp
+@@ -487,6 +487,7 @@
+ 
+ void QOhosPlatformWindow::setExposedFromOhos(bool exposed)
+ {
++    const bool exposureChanged = (m_exposed != exposed);
+     m_exposed = exposed;
+ 
+     if (exposed && !m_optLastReportedWindowSize) {
+@@ -494,7 +495,8 @@
+         QWindowSystemInterface::handleGeometryChange(window(), geometry());
+     }
+ 
+-    sendExposeUpdate();
++    if (exposureChanged)
++        sendExposeUpdate();
+ }
+ 
+ void QOhosPlatformWindow::handleDpiChange()
+@@ -638,7 +640,14 @@
+ 
+ void QOhosPlatformWindow::setWindowGeometryFromOhos(const QRect &nativeWindowDrawGeometry)
+ {
++    if (m_optLastReportedWindowSize
++        && *m_optLastReportedWindowSize == nativeWindowDrawGeometry.size()
++        && m_lastReportedWindowPosition == nativeWindowDrawGeometry.topLeft()) {
++        return;
++    }
++
+     qCDebug(QtForOhos) << "window:" << window() << "geometry change to:" << nativeWindowDrawGeometry;
++    m_lastReportedWindowPosition = nativeWindowDrawGeometry.topLeft();
+     m_optLastReportedWindowSize = nativeWindowDrawGeometry.size();
+     QWindowSystemInterface::handleGeometryChange(window(), nativeWindowDrawGeometry);
+ 
+diff --git a/src/plugins/platforms/ohos/qohosplatformwindow.h b/src/plugins/platforms/ohos/qohosplatformwindow.h
+--- a/src/plugins/platforms/ohos/qohosplatformwindow.h
++++ b/src/plugins/platforms/ohos/qohosplatformwindow.h
+@@ -173,6 +173,7 @@
+     QOhosPropertiesStore m_propertiesStore;
+     bool m_exposed = false;
+     QRect m_lastRequestedWindowFrameGeometry;
++    QPoint m_lastReportedWindowPosition;
+     std::optional<QSize> m_optLastReportedWindowSize;
+ };
+ 

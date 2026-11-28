@@ -16,7 +16,8 @@ BUILD_JOBS="${BUILD_JOBS:-$(nproc 2>/dev/null || echo 4)}"
 BUILD_DEPS="${BUILD_DEPS:-ada opus rnnoise openal openssl openh264 libvpx ffmpeg zlib_minizip boost_regex tde2e tg_owt}"
 CLEAN="${CLEAN:-0}"
 FORCE="${FORCE:-0}"
-export PATH="$HOST_TOOLS_ROOT/bin:$PATH"
+source "$SCRIPT_DIR/host-tools-harmony.sh"
+harmony_host_tools_init "$HOST_TOOLS_ROOT"
 
 ADA_REPO="${ADA_REPO:-https://github.com/ada-url/ada.git}"
 ADA_COMMIT="${ADA_COMMIT:-8d50724a7dea209a05234a445e28f97994b0a5f6}"
@@ -49,6 +50,9 @@ QT_SRC_ROOT="${QT_SRC_ROOT:-"$ROOT_DIR/third_party/qt"}"
 log() { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 
+source "$SCRIPT_DIR/build-options-harmony.sh"
+setup_harmony_build_options Release
+
 require_cmd() {
 	command -v "$1" >/dev/null 2>&1 || die "missing command: $1"
 }
@@ -76,6 +80,7 @@ setup_toolchain() {
 	log "host tools:      $HOST_TOOLS_ROOT/bin then PATH"
 	log "target arch:     $OHOS_ARCH"
 	log "deps:            $BUILD_DEPS"
+	log "build options:   $HARMONY_BUILD_OPTIONS_SIGNATURE"
 }
 
 download_file() {
@@ -140,10 +145,12 @@ cmake_build_install() {
 		rm -rf "$build"
 	fi
 	cmake -S "$source" -B "$build" -G Ninja \
+		-DCMAKE_MAKE_PROGRAM="$HARMONY_NINJA" \
 		-DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN_FILE" \
 		-DOHOS_ARCH="$OHOS_ARCH" \
 		-DOHOS_STL=c++_shared \
-		-DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
+		"${CMAKE_OPTIMIZATION_ARGS[@]}" \
 		-DCMAKE_INSTALL_PREFIX="$INSTALL_DIR" \
 		-DCMAKE_POSITION_INDEPENDENT_CODE=ON \
 		"$@"
@@ -153,6 +160,7 @@ cmake_build_install() {
 
 build_openssl() {
 	checkout_source openssl "$OPENSSL_REPO" "$OPENSSL_COMMIT"
+	DEPS_SRC_ROOT="$SRC_DIR" "$SCRIPT_DIR/apply-dependency-patches-harmony.sh" openssl
 	local source="$SRC_DIR/openssl"
 	local build="$BUILD_DIR/openssl"
 	local llvm_bin="$OHOS_SDK_ROOT/native/llvm/bin"
@@ -170,7 +178,7 @@ build_openssl() {
 		CC="$llvm_bin/clang" \
 		AR="$llvm_bin/llvm-ar" \
 		RANLIB="$llvm_bin/llvm-ranlib" \
-		CFLAGS="--target=aarch64-linux-ohos --sysroot=$sysroot -fPIC" \
+		CFLAGS="--target=aarch64-linux-ohos --sysroot=$sysroot -fPIC${OPT_FLAG:+ $OPT_FLAG}" \
 		perl "$source/Configure" linux-aarch64 \
 			no-shared \
 			no-tests \
@@ -202,8 +210,8 @@ openh264_make() {
 		AR="$llvm_bin/llvm-ar" \
 		RANLIB="$llvm_bin/llvm-ranlib" \
 		STRIP="$llvm_bin/llvm-strip" \
-		CFLAGS="--target=aarch64-linux-ohos --sysroot=$sysroot -fPIC" \
-		CXXFLAGS="--target=aarch64-linux-ohos --sysroot=$sysroot -fPIC" \
+		CFLAGS="--target=aarch64-linux-ohos --sysroot=$sysroot -fPIC${OPT_FLAG:+ $OPT_FLAG}" \
+		CXXFLAGS="--target=aarch64-linux-ohos --sysroot=$sysroot -fPIC${OPT_FLAG:+ $OPT_FLAG}" \
 		LDFLAGS="--target=aarch64-linux-ohos --sysroot=$sysroot" \
 		STATIC_LDFLAGS="-lc++ -lc++abi" \
 		PREFIX="$INSTALL_DIR" \
@@ -249,8 +257,8 @@ build_libvpx() {
 		AS="$llvm_bin/clang -c" \
 		STRIP="$llvm_bin/llvm-strip" \
 		NM="$llvm_bin/llvm-nm" \
-		CFLAGS="--target=aarch64-linux-ohos --sysroot=$sysroot -fPIC -fno-lto" \
-		CXXFLAGS="--target=aarch64-linux-ohos --sysroot=$sysroot -fPIC -fno-lto" \
+		CFLAGS="--target=aarch64-linux-ohos --sysroot=$sysroot -fPIC -fno-lto${OPT_FLAG:+ $OPT_FLAG}" \
+		CXXFLAGS="--target=aarch64-linux-ohos --sysroot=$sysroot -fPIC -fno-lto${OPT_FLAG:+ $OPT_FLAG}" \
 		LDFLAGS="--target=aarch64-linux-ohos --sysroot=$sysroot" \
 		"$source/configure" \
 			--prefix="$INSTALL_DIR" \
@@ -320,8 +328,8 @@ build_ffmpeg() {
 			--strip="$llvm_bin/llvm-strip" \
 			--pkg-config="$(command -v pkg-config)" \
 			--pkg-config-flags=--static \
-			--extra-cflags="--target=aarch64-linux-ohos --sysroot=$sysroot -fPIC -DCONFIG_SAFE_BITSTREAM_READER=1 -I$INSTALL_DIR/include" \
-			--extra-cxxflags="--target=aarch64-linux-ohos --sysroot=$sysroot -fPIC -DCONFIG_SAFE_BITSTREAM_READER=1 -I$INSTALL_DIR/include" \
+			--extra-cflags="--target=aarch64-linux-ohos --sysroot=$sysroot -fPIC -DCONFIG_SAFE_BITSTREAM_READER=1 -I$INSTALL_DIR/include${OPT_FLAG:+ $OPT_FLAG}" \
+			--extra-cxxflags="--target=aarch64-linux-ohos --sysroot=$sysroot -fPIC -DCONFIG_SAFE_BITSTREAM_READER=1 -I$INSTALL_DIR/include${OPT_FLAG:+ $OPT_FLAG}" \
 			--extra-ldflags="--target=aarch64-linux-ohos --sysroot=$sysroot -L$INSTALL_DIR/lib" \
 			--enable-static \
 			--disable-shared \
@@ -649,6 +657,9 @@ build_boost_regex() {
 		printf '%s\n' '    <compileflags>"-fPIC"'
 		printf '%s\n' '    <compileflags>"-D__MUSL__=1"'
 		printf '%s\n' '    <compileflags>"-D_LIBCPP_HAS_NO_C_LOCALE"'
+		if [[ -n "$OPT_FLAG" ]]; then
+			printf '%s\n' '    <compileflags>"'$OPT_FLAG'"'
+		fi
 		printf '%s\n' '    <cxxflags>"-std=c++17"'
 		printf '%s\n' '    <linkflags>"--target=aarch64-linux-ohos"'
 		printf '%s\n' '    <linkflags>"--sysroot='$sysroot'"'
@@ -699,7 +710,8 @@ build_tde2e() {
 		rm -rf "$generate_build"
 	fi
 	cmake -S "$source" -B "$generate_build" -G Ninja \
-		-DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
+		"${CMAKE_OPTIMIZATION_ARGS[@]}" \
 		-DCMAKE_C_COMPILER="$OHOS_SDK_ROOT/native/llvm/bin/clang" \
 		-DCMAKE_CXX_COMPILER="$OHOS_SDK_ROOT/native/llvm/bin/clang++" \
 		-DBUILD_TESTING=OFF \
@@ -821,6 +833,7 @@ build_rnnoise() {
 
 build_openal() {
 	checkout_source openal-soft "$OPENAL_REPO" "$OPENAL_COMMIT"
+	DEPS_SRC_ROOT="$SRC_DIR" "$SCRIPT_DIR/apply-dependency-patches-harmony.sh" openal-soft
 	cmake_build_install openal "$SRC_DIR/openal-soft" "$BUILD_DIR/openal-soft" \
 		-DLIBTYPE=STATIC \
 		-DALSOFT_UTILS=OFF \
@@ -837,6 +850,7 @@ build_openal() {
 		-DALSOFT_BACKEND_SDL2=OFF \
 		-DALSOFT_BACKEND_SDL3=OFF \
 		-DALSOFT_BACKEND_SNDIO=OFF \
+		-DALSOFT_BACKEND_OPENSL=ON \
 		-DALSOFT_RTKIT=OFF \
 		-DALSOFT_BACKEND_WAVE=ON
 	require_file "$INSTALL_DIR/lib/libopenal.a"

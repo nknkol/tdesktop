@@ -47,6 +47,45 @@
                 "utd": "general.jpeg",
                 "maxFileSupported": 10
               },
+              {
+                "scheme": "file",
+                "utd": "general.image",
+                "maxFileSupported": 10
+              },
+              {
+                "scheme": "file",
+                "utd": "general.video",
+                "maxFileSupported": 10
+              },
+              {
+                "scheme": "file",
+                "utd": "general.audio",
+                "maxFileSupported": 10
+              },
+              {
+                "scheme": "file",
+                "utd": "general.file",
+                "maxFileSupported": 10
+              },
+            ]
+          },
+          {
+            "entities": [
+              "entity.system.browsable"
+            ],
+            "actions": [
+              "ohos.want.action.viewData",
+            ],
+            "uris": [
+              {
+                "scheme": "tg"
+              },
+              {
+                "scheme": "telegram"
+              },
+              {
+                "scheme": "tonsite"
+              },
             ]
           }
         ],
@@ -94,6 +133,36 @@
         },
         {
             "name": "ohos.permission.GET_WIFI_INFO"
+        },
+        {
+            "name": "ohos.permission.READ_WRITE_DOWNLOAD_DIRECTORY",
+            "reason": "$string:permission_reason_downloads",
+            "usedScene": {
+                "abilities": [
+                    "QAbility"
+                ],
+                "when": "inuse"
+            }
+        },
+        {
+            "name": "ohos.permission.MICROPHONE",
+            "reason": "$string:permission_reason_microphone",
+            "usedScene": {
+                "abilities": [
+                    "QAbility"
+                ],
+                "when": "inuse"
+            }
+        },
+        {
+            "name": "ohos.permission.CAMERA",
+            "reason": "$string:permission_reason_camera",
+            "usedScene": {
+                "abilities": [
+                    "QAbility"
+                ],
+                "when": "inuse"
+            }
         }
     ]
   }

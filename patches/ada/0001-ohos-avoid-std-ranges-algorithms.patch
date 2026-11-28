@@ -329,7 +329,7 @@ index 7f57924..53830df 100644
    std::string_view digits_to_parse =
        std::string_view(trimmed.data(), first_non_digit - trimmed.begin());
 
-@@ -433,8 +433,8 @@ tl::expected<std::string, errors> canonicalize_port_with_protocol(
+@@ -433,7 +433,7 @@ tl::expected<std::string, errors> canonicalize_port_with_protocol(
    }
 
    // Find the first non-digit character

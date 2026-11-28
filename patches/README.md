@@ -17,14 +17,16 @@ Current patch modules:
 ```text
 patches/ada/series
 patches/opus/series
+patches/openal-soft/series
+patches/openssl/series
 patches/tde2e/series
 patches/tg_owt/series
 patches/qtbase/series
 ```
 
-`qtsvg`, `qtimageformats`, `desktop-rnnoise`, `openal-soft`, `openssl`,
-`openh264`, `libvpx`, `ffmpeg`, `zlib`, `minizip`, and `boost` currently build
-without local source patches.
+`qtsvg`, `qtimageformats`, `desktop-rnnoise`, `openh264`, `libvpx`,
+`ffmpeg`, `zlib`, `minizip`, and `boost` currently build without local source
+patches.
 
 Qt source checkouts are initialized separately by:
 

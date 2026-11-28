@@ -2,7 +2,7 @@ diff --git a/tdutils/td/utils/port/detail/ThreadPthread.h b/tdutils/td/utils/por
 index cbcfce8..ab1a112 100644
 --- a/tdutils/td/utils/port/detail/ThreadPthread.h
 +++ b/tdutils/td/utils/port/detail/ThreadPthread.h
-@@ -28,7 +28,7 @@
+@@ -28,6 +28,6 @@
  #endif
  #include <sys/types.h>
 

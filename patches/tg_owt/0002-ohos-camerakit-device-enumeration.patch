@@ -1,0 +1,466 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index e5853356..44186587 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -133,6 +133,15 @@ PRIVATE
+     tg_owt::libyuv
+ )
+ 
++if (TG_OWT_SPECIAL_TARGET STREQUAL "ohos")
++    nice_target_sources(tg_owt ${webrtc_loc}
++    PRIVATE
++        modules/video_capture/ohos/device_info_ohos.cc
++        modules/video_capture/ohos/device_info_ohos.h
++    )
++    target_link_libraries(tg_owt PRIVATE ohcamera)
++endif()
++
+ if (is_x86 OR is_x64)
+     target_link_libraries(tg_owt
+     PRIVATE
+diff --git a/src/modules/video_capture/video_capture_factory.cc b/src/modules/video_capture/video_capture_factory.cc
+index 563ef5ab..d38c4e0e 100644
+--- a/src/modules/video_capture/video_capture_factory.cc
++++ b/src/modules/video_capture/video_capture_factory.cc
+@@ -12,11 +12,15 @@
+ 
+ #include "modules/video_capture/video_capture_impl.h"
+ 
++#if defined(__OHOS__)
++#include "modules/video_capture/ohos/device_info_ohos.h"
++#endif
++
+ namespace webrtc {
+ 
+ rtc::scoped_refptr<VideoCaptureModule> VideoCaptureFactory::Create(
+     const char* deviceUniqueIdUTF8) {
+-#if defined(WEBRTC_ANDROID) || defined(WEBRTC_MAC)
++#if defined(__OHOS__) || defined(WEBRTC_ANDROID) || defined(WEBRTC_MAC)
+   return nullptr;
+ #else
+   return videocapturemodule::VideoCaptureImpl::Create(deviceUniqueIdUTF8);
+@@ -37,7 +41,9 @@ rtc::scoped_refptr<VideoCaptureModule> VideoCaptureFactory::Create(
+ }
+ 
+ VideoCaptureModule::DeviceInfo* VideoCaptureFactory::CreateDeviceInfo() {
+-#if defined(WEBRTC_ANDROID) || defined(WEBRTC_MAC)
++#if defined(__OHOS__)
++  return new videocapturemodule::DeviceInfoOhos();
++#elif defined(WEBRTC_ANDROID) || defined(WEBRTC_MAC)
+   return nullptr;
+ #else
+   return videocapturemodule::VideoCaptureImpl::CreateDeviceInfo();
+diff --git a/src/modules/video_capture/ohos/device_info_ohos.h b/src/modules/video_capture/ohos/device_info_ohos.h
+new file mode 100644
+index 00000000..8b065097
+--- /dev/null
++++ b/src/modules/video_capture/ohos/device_info_ohos.h
+@@ -0,0 +1,52 @@
++/*
++ *  Copyright (c) 2026 The WebRTC project authors. All Rights Reserved.
++ *
++ *  Use of this source code is governed by a BSD-style license
++ *  that can be found in the LICENSE file in the root of the source
++ *  tree.
++ */
++
++#ifndef MODULES_VIDEO_CAPTURE_OHOS_DEVICE_INFO_OHOS_H_
++#define MODULES_VIDEO_CAPTURE_OHOS_DEVICE_INFO_OHOS_H_
++
++#include "modules/video_capture/device_info_impl.h"
++
++struct Camera_Manager;
++
++namespace webrtc {
++namespace videocapturemodule {
++
++class DeviceInfoOhos final : public DeviceInfoImpl {
++ public:
++  DeviceInfoOhos();
++  ~DeviceInfoOhos() override;
++
++  uint32_t NumberOfDevices() override;
++  int32_t GetDeviceName(uint32_t deviceNumber,
++                        char* deviceNameUTF8,
++                        uint32_t deviceNameLength,
++                        char* deviceUniqueIdUTF8,
++                        uint32_t deviceUniqueIdUTF8Length,
++                        char* productUniqueIdUTF8 = nullptr,
++                        uint32_t productUniqueIdUTF8Length = 0) override;
++  int32_t DisplayCaptureSettingsDialogBox(
++      const char* deviceUniqueIdUTF8,
++      const char* dialogTitleUTF8,
++      void* parentWindow,
++      uint32_t positionX,
++      uint32_t positionY) override;
++
++ protected:
++  int32_t Init() override;
++  int32_t CreateCapabilityMap(
++      const char* deviceUniqueIdUTF8) override
++      RTC_EXCLUSIVE_LOCKS_REQUIRED(_apiLock);
++
++ private:
++  Camera_Manager* camera_manager_ = nullptr;
++};
++
++}  // namespace videocapturemodule
++}  // namespace webrtc
++
++#endif  // MODULES_VIDEO_CAPTURE_OHOS_DEVICE_INFO_OHOS_H_
+diff --git a/src/modules/video_capture/ohos/device_info_ohos.cc b/src/modules/video_capture/ohos/device_info_ohos.cc
+new file mode 100644
+index 00000000..d5d9d0f0
+--- /dev/null
++++ b/src/modules/video_capture/ohos/device_info_ohos.cc
+@@ -0,0 +1,350 @@
++/*
++ *  Copyright (c) 2026 The WebRTC project authors. All Rights Reserved.
++ *
++ *  Use of this source code is governed by a BSD-style license
++ *  that can be found in the LICENSE file in the root of the source
++ *  tree.
++ */
++
++#include "modules/video_capture/ohos/device_info_ohos.h"
++
++#include <ohcamera/camera.h>
++#include <ohcamera/camera_manager.h>
++
++#include <algorithm>
++#include <cstdlib>
++#include <cstring>
++
++#include "rtc_base/logging.h"
++
++namespace webrtc {
++namespace videocapturemodule {
++namespace {
++
++const char* CameraPositionName(Camera_Position position) {
++  switch (position) {
++    case CAMERA_POSITION_FRONT:
++      return "front";
++    case CAMERA_POSITION_BACK:
++      return "back";
++    default:
++      return "unspecified";
++  }
++}
++
++const char* CameraTypeName(Camera_Type type) {
++  switch (type) {
++    case CAMERA_TYPE_WIDE_ANGLE:
++      return "wide";
++    case CAMERA_TYPE_ULTRA_WIDE:
++      return "ultra-wide";
++    case CAMERA_TYPE_TELEPHOTO:
++      return "telephoto";
++    case CAMERA_TYPE_TRUE_DEPTH:
++      return "true-depth";
++    default:
++      return "default";
++  }
++}
++
++const char* CameraConnectionName(Camera_Connection connection) {
++  switch (connection) {
++    case CAMERA_CONNECTION_USB_PLUGIN:
++      return "usb";
++    case CAMERA_CONNECTION_REMOTE:
++      return "remote";
++    default:
++      return "built-in";
++  }
++}
++
++const char* CameraStatusName(Camera_Status status) {
++  switch (status) {
++    case CAMERA_STATUS_APPEAR:
++      return "appear";
++    case CAMERA_STATUS_DISAPPEAR:
++      return "disappear";
++    case CAMERA_STATUS_AVAILABLE:
++      return "available";
++    case CAMERA_STATUS_UNAVAILABLE:
++      return "unavailable";
++    default:
++      return "unknown";
++  }
++}
++
++VideoType CameraFormatToVideoType(Camera_Format format) {
++  switch (format) {
++    case CAMERA_FORMAT_YUV_420_SP:
++      return VideoType::kNV12;
++    case CAMERA_FORMAT_JPEG:
++      return VideoType::kMJPEG;
++    case CAMERA_FORMAT_RGBA_8888:
++      return VideoType::kBGRA;
++    default:
++      return VideoType::kUnknown;
++  }
++}
++
++void CameraStatusCallback(Camera_Manager*, Camera_StatusInfo* status) {
++  if (!status || !status->camera) {
++    RTC_LOG(LS_ERROR) << "OHOS Camera status callback returned null data";
++    return;
++  }
++  RTC_LOG(LS_INFO) << "OHOS Camera status: id="
++                   << (status->camera->cameraId
++                           ? status->camera->cameraId
++                           : "<null>")
++                   << ", status=" << CameraStatusName(status->status);
++}
++
++}  // namespace
++
++DeviceInfoOhos::DeviceInfoOhos() {
++  Init();
++}
++
++DeviceInfoOhos::~DeviceInfoOhos() {
++  if (camera_manager_) {
++    CameraManager_Callbacks callbacks = {
++        .onCameraStatus = CameraStatusCallback,
++    };
++    const auto result =
++        OH_CameraManager_UnregisterCallback(camera_manager_, &callbacks);
++    RTC_LOG(LS_INFO) << "OHOS Camera unregister status callback: result="
++                     << static_cast<int>(result);
++    const auto delete_result = OH_Camera_DeleteCameraManager(camera_manager_);
++    RTC_LOG(LS_INFO) << "OHOS Camera delete manager: result="
++                     << static_cast<int>(delete_result);
++    camera_manager_ = nullptr;
++  }
++}
++
++int32_t DeviceInfoOhos::Init() {
++  if (camera_manager_) {
++    return 0;
++  }
++
++  Camera_Manager* manager = nullptr;
++  const auto result = OH_Camera_GetCameraManager(&manager);
++  RTC_LOG(LS_INFO) << "OHOS Camera get manager: result="
++                   << static_cast<int>(result) << ", manager=" << manager;
++  if (result != CAMERA_OK || !manager) {
++    return -1;
++  }
++
++  CameraManager_Callbacks callbacks = {
++      .onCameraStatus = CameraStatusCallback,
++  };
++  const auto callback_result =
++      OH_CameraManager_RegisterCallback(manager, &callbacks);
++  RTC_LOG(LS_INFO) << "OHOS Camera register status callback: result="
++                   << static_cast<int>(callback_result);
++  if (callback_result != CAMERA_OK) {
++    const auto delete_result = OH_Camera_DeleteCameraManager(manager);
++    RTC_LOG(LS_ERROR) << "OHOS Camera manager callback registration failed, "
++                      << "delete manager result="
++                      << static_cast<int>(delete_result);
++    return -1;
++  }
++
++  camera_manager_ = manager;
++  return 0;
++}
++
++uint32_t DeviceInfoOhos::NumberOfDevices() {
++  if (Init() != 0) {
++    RTC_LOG(LS_ERROR) << "OHOS Camera enumerate skipped: manager unavailable";
++    return 0;
++  }
++
++  Camera_Device* cameras = nullptr;
++  uint32_t size = 0;
++  const auto result =
++      OH_CameraManager_GetSupportedCameras(camera_manager_, &cameras, &size);
++  RTC_LOG(LS_INFO) << "OHOS Camera get supported cameras: result="
++                   << static_cast<int>(result) << ", count=" << size;
++  if (result != CAMERA_OK || !cameras) {
++    if (cameras) {
++      OH_CameraManager_DeleteSupportedCameras(camera_manager_, cameras, size);
++    }
++    if (result == CAMERA_OK && size == 0) {
++      RTC_LOG(LS_WARNING) << "OHOS Camera service returned no devices";
++    }
++    return 0;
++  }
++
++  for (uint32_t i = 0; i != size; ++i) {
++    const auto& camera = cameras[i];
++    RTC_LOG(LS_INFO) << "OHOS Camera device: index=" << i
++                     << ", id=" << (camera.cameraId ? camera.cameraId : "<null>")
++                     << ", position=" << CameraPositionName(camera.cameraPosition)
++                     << ", type=" << CameraTypeName(camera.cameraType)
++                     << ", connection="
++                     << CameraConnectionName(camera.connectionType);
++  }
++
++  const auto delete_result =
++      OH_CameraManager_DeleteSupportedCameras(camera_manager_, cameras, size);
++  RTC_LOG(LS_INFO) << "OHOS Camera delete supported cameras: result="
++                   << static_cast<int>(delete_result);
++  return size;
++}
++
++int32_t DeviceInfoOhos::GetDeviceName(
++    uint32_t deviceNumber,
++    char* deviceNameUTF8,
++    uint32_t deviceNameLength,
++    char* deviceUniqueIdUTF8,
++    uint32_t deviceUniqueIdUTF8Length,
++    char* /*productUniqueIdUTF8*/,
++    uint32_t /*productUniqueIdUTF8Length*/) {
++  if (!deviceNameUTF8 || !deviceUniqueIdUTF8 || deviceNameLength == 0 ||
++      deviceUniqueIdUTF8Length == 0 || Init() != 0) {
++    return -1;
++  }
++
++  Camera_Device* cameras = nullptr;
++  uint32_t size = 0;
++  const auto result =
++      OH_CameraManager_GetSupportedCameras(camera_manager_, &cameras, &size);
++  if (result != CAMERA_OK || !cameras || deviceNumber >= size) {
++    RTC_LOG(LS_ERROR) << "OHOS Camera get device name failed: index="
++                      << deviceNumber << ", result="
++                      << static_cast<int>(result) << ", count=" << size;
++    if (cameras) {
++      OH_CameraManager_DeleteSupportedCameras(camera_manager_, cameras, size);
++    }
++    return -1;
++  }
++
++  const auto& camera = cameras[deviceNumber];
++  const auto id = camera.cameraId ? camera.cameraId : "ohos-camera";
++  const auto name = id;
++  const auto name_size = std::min(strlen(name), size_t(deviceNameLength - 1));
++  const auto id_size = std::min(strlen(id), size_t(deviceUniqueIdUTF8Length - 1));
++  memcpy(deviceNameUTF8, name, name_size);
++  deviceNameUTF8[name_size] = '\0';
++  memcpy(deviceUniqueIdUTF8, id, id_size);
++  deviceUniqueIdUTF8[id_size] = '\0';
++
++  RTC_LOG(LS_INFO) << "OHOS Camera device name: index=" << deviceNumber
++                   << ", name=" << deviceNameUTF8
++                   << ", id=" << deviceUniqueIdUTF8;
++  OH_CameraManager_DeleteSupportedCameras(camera_manager_, cameras, size);
++  return 0;
++}
++
++int32_t DeviceInfoOhos::DisplayCaptureSettingsDialogBox(
++    const char*,
++    const char*,
++    void*,
++    uint32_t,
++    uint32_t) {
++  RTC_LOG(LS_INFO) << "OHOS Camera settings dialog is not provided by NDK";
++  return -1;
++}
++
++int32_t DeviceInfoOhos::CreateCapabilityMap(const char* deviceUniqueIdUTF8) {
++  if (!deviceUniqueIdUTF8 || Init() != 0) {
++    return -1;
++  }
++
++  Camera_Device* cameras = nullptr;
++  uint32_t size = 0;
++  auto result =
++      OH_CameraManager_GetSupportedCameras(camera_manager_, &cameras, &size);
++  if (result != CAMERA_OK || !cameras) {
++    RTC_LOG(LS_ERROR) << "OHOS Camera capability lookup cannot enumerate: result="
++                      << static_cast<int>(result) << ", count=" << size;
++    if (cameras) {
++      OH_CameraManager_DeleteSupportedCameras(camera_manager_, cameras, size);
++    }
++    return -1;
++  }
++
++  const Camera_Device* selected = nullptr;
++  for (uint32_t i = 0; i != size; ++i) {
++    if (cameras[i].cameraId &&
++        strcmp(cameras[i].cameraId, deviceUniqueIdUTF8) == 0) {
++      selected = &cameras[i];
++      break;
++    }
++  }
++  if (!selected) {
++    RTC_LOG(LS_ERROR) << "OHOS Camera capability lookup: unknown id="
++                      << deviceUniqueIdUTF8;
++    OH_CameraManager_DeleteSupportedCameras(camera_manager_, cameras, size);
++    return -1;
++  }
++
++  Camera_OutputCapability* capability = nullptr;
++  result = OH_CameraManager_GetSupportedCameraOutputCapability(
++      camera_manager_, selected, &capability);
++  RTC_LOG(LS_INFO) << "OHOS Camera get output capability: id="
++                   << deviceUniqueIdUTF8 << ", result="
++                   << static_cast<int>(result);
++  if (result != CAMERA_OK || !capability) {
++    OH_CameraManager_DeleteSupportedCameras(camera_manager_, cameras, size);
++    return -1;
++  }
++
++  _captureCapabilities.clear();
++  for (uint32_t i = 0; i != capability->videoProfilesSize; ++i) {
++    const auto* profile = capability->videoProfiles[i];
++    if (!profile) {
++      continue;
++    }
++    RTC_LOG(LS_INFO) << "OHOS Camera video profile: id="
++                     << deviceUniqueIdUTF8 << ", index=" << i << ", format="
++                     << static_cast<int>(profile->format) << ", size="
++                     << profile->size.width << "x" << profile->size.height
++                     << ", fps=" << profile->range.min << "-"
++                     << profile->range.max;
++    auto capture = VideoCaptureCapability();
++    capture.width = profile->size.width;
++    capture.height = profile->size.height;
++    capture.maxFPS = profile->range.max;
++    capture.videoType = CameraFormatToVideoType(profile->format);
++    _captureCapabilities.push_back(capture);
++  }
++  for (uint32_t i = 0; i != capability->previewProfilesSize; ++i) {
++    const auto* profile = capability->previewProfiles[i];
++    if (!profile) {
++      continue;
++    }
++    RTC_LOG(LS_INFO) << "OHOS Camera preview profile: id="
++                     << deviceUniqueIdUTF8 << ", index=" << i << ", format="
++                     << static_cast<int>(profile->format) << ", size="
++                     << profile->size.width << "x" << profile->size.height;
++  }
++  RTC_LOG(LS_INFO) << "OHOS Camera capability summary: id="
++                   << deviceUniqueIdUTF8 << ", videoProfiles="
++                   << capability->videoProfilesSize << ", previewProfiles="
++                   << capability->previewProfilesSize << ", photoProfiles="
++                   << capability->photoProfilesSize;
++
++  const auto delete_capability_result =
++      OH_CameraManager_DeleteSupportedCameraOutputCapability(
++          camera_manager_, capability);
++  const auto delete_cameras_result =
++      OH_CameraManager_DeleteSupportedCameras(camera_manager_, cameras, size);
++  RTC_LOG(LS_INFO) << "OHOS Camera delete capability: result="
++                   << static_cast<int>(delete_capability_result)
++                   << ", delete cameras result="
++                   << static_cast<int>(delete_cameras_result);
++
++  if (_captureCapabilities.empty()) {
++    RTC_LOG(LS_WARNING) << "OHOS Camera returned no video profiles for id="
++                        << deviceUniqueIdUTF8;
++    return -1;
++  }
++
++  free(_lastUsedDeviceName);
++  _lastUsedDeviceName = strdup(deviceUniqueIdUTF8);
++  _lastUsedDeviceNameLength = strlen(deviceUniqueIdUTF8);
++  return static_cast<int32_t>(_captureCapabilities.size());
++}
++
++}  // namespace videocapturemodule
++}  // namespace webrtc

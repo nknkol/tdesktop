@@ -1,0 +1,355 @@
+diff --git a/src/plugins/platforms/ohos/render/qohosview.cpp b/src/plugins/platforms/ohos/render/qohosview.cpp
+index 8e7cdfa435e..ccf5e3642a5 100644
+--- a/src/plugins/platforms/ohos/render/qohosview.cpp
++++ b/src/plugins/platforms/ohos/render/qohosview.cpp
+@@ -1623,11 +1623,12 @@ void QOhosView::setPrivacyMode(bool privacyModeEnabled)
+         m_ohosWindowProxy->setWindowPrivacyMode(privacyModeEnabled);
+ }
+ 
+-void QOhosView::startDrag(
++bool QOhosView::startDrag(
+     const std::vector<QImage> &images, const QPointF &hotspot,
+     const QMimeData &mimeData, QOhosConsumer<Qt::DropAction> dropActionConsumer)
+ {
+-    m_nativeNode->startDrag(images, hotspot, mimeData, std::move(dropActionConsumer));
++    return m_nativeNode->startDrag(
++        images, hotspot, mimeData, std::move(dropActionConsumer));
+ }
+ 
+ void QOhosView::restoreMainWindow()
+diff --git a/src/plugins/platforms/ohos/render/qohosview.h b/src/plugins/platforms/ohos/render/qohosview.h
+index 9305e89fd35..f0fbb8dba14 100644
+--- a/src/plugins/platforms/ohos/render/qohosview.h
++++ b/src/plugins/platforms/ohos/render/qohosview.h
+@@ -132,7 +132,7 @@ public:
+     void setNativeNodeVisibility(bool visible);
+     QPixmap makeSnapshot() const;
+     bool startMoving();
+-    void startDrag(
++    bool startDrag(
+         const std::vector<QImage> &images, const QPointF &hotspot,
+         const QMimeData &mimeData, QOhosConsumer<Qt::DropAction> dropActionConsumer);
+     void restoreMainWindow();
+diff --git a/src/plugins/platforms/ohos/qohosudmfconversions.cpp b/src/plugins/platforms/ohos/qohosudmfconversions.cpp
+index 2990639195b..206a3b413d9 100644
+--- a/src/plugins/platforms/ohos/qohosudmfconversions.cpp
++++ b/src/plugins/platforms/ohos/qohosudmfconversions.cpp
+@@ -4,6 +4,9 @@
+ #include <QtCore/private/qohoscommon_p.h>
+ #include <QtCore/private/qohoslogger_p.h>
+ #include <QtCore/private/qohospathutils_p.h>
++#include <QtCore/qdir.h>
++#include <QtCore/qfile.h>
++#include <QtCore/qmimedatabase.h>
+ #include <QtCore/qspan.h>
+ #include <QtCore/qstringlist.h>
+ #include <QtCore/qurl.h>
+@@ -11,7 +14,9 @@
+ #include <QtGui/qimage.h>
+ #include <algorithm>
+ #include <chrono>
++#include <cstdint>
+ #include <cstring>
++#include <dlfcn.h>
+ #include <database/udmf/udmf_err_code.h>
+ #include <database/udmf/udmf_meta.h>
+ #include <database/udmf/utd.h>
+@@ -42,6 +47,22 @@ const auto qtDummyEntryPseudoMimeType = "io.qt.ohos.dummyEntry";
+ 
+ constexpr auto processQMimeDataInQtThreadTimeout = ch::seconds(2);
+ 
++QUrl dummyLocalFileUrl()
++{
++    static const auto url = [] {
++        const auto path = QDir(QDir::tempPath()).filePath(
++            QString::fromUtf8("qt-ohos-drag-placeholder.png"));
++
++        auto image = QImage(1, 1, QImage::Format_ARGB32);
++        image.fill(Qt::transparent);
++        image.save(path, "PNG");
++
++        return QUrl::fromLocalFile(path);
++    }();
++
++    return url;
++}
++
+ class UdmfRecordEntryFactory
+ {
+ public:
+@@ -397,14 +418,80 @@ std::map<QString, QOhosSupplier<QVariant>> makeMimeDataSuppliersMapFromUdmfData(
+     return mimeDataSuppliers;
+ }
+ 
++bool isFlexibleTypeId(const std::optional<std::string> &typeId)
++{
++    // Type ids starting with "flex." are generated on the fly for mime types
++    // without a standard UTD counterpart. Such an entry is meaningless for
++    // other applications and only pollutes the record type list, which makes
++    // receiving applications reject the whole record.
++    return typeId.has_value() && typeId->rfind("flex.", 0) == 0;
++}
++
++bool trySetFileUriAuthPolicy(::OH_UdsFileUri *fileUri)
++{
++    using SetAuthPolicyFunc = int (*)(::OH_UdsFileUri *, std::uint32_t);
++
++    static const auto setAuthPolicy = reinterpret_cast<SetAuthPolicyFunc>(
++        ::dlsym(RTLD_DEFAULT, "OH_UdsFileUri_SetAuthPolicy"));
++    if (setAuthPolicy == nullptr) {
++        qOhosPrintfWarning(
++            "OH_UdsFileUri_SetAuthPolicy is not available, the file uri"
++            " will be published without an authorization policy");
++        return false;
++    }
++
++    // Without an explicit policy the receiving application gets no access
++    // rights for the dragged file uri at all, so it accepts the drop and then
++    // fails to read the file content.
++    return setAuthPolicy(fileUri, ::UDMF_PERM_READ) == ::UDMF_E_OK;
++}
++
++const char *mapLocalPathToUtdFileType(const QString &path)
++{
++    const auto mimeName = QMimeDatabase().mimeTypeForFile(
++        path, QMimeDatabase::MatchExtension).name();
++
++    if (mimeName.startsWith(QLatin1String("image/")))
++        return UDMF_META_IMAGE;
++    else if (mimeName.startsWith(QLatin1String("video/")))
++        return UDMF_META_VIDEO;
++    else if (mimeName.startsWith(QLatin1String("audio/")))
++        return UDMF_META_AUDIO;
++
++    return UDMF_META_GENERAL_FILE;
++}
++
+ UdmfRecordEntryFactory makeUdmfRecordEntryFactoryForUrl(const QUrl &url)
+ {
+     return url.isLocalFile()
+         ? UdmfRecordEntryFactory::makeForUdsObjectFactory<::OH_UdsFileUri>(
+             [url]() {
+-                return QOhosUdsObject<::OH_UdsFileUri>(
+-                    tryMapPathToOhosFileUri(
+-                        url.toLocalFile().toStdString()).value_or("").c_str());
++                const auto path = url.toLocalFile();
++                const auto pathStd = path.toStdString();
++                const auto fileUri = tryMapPathToOhosFileUri(pathStd);
++
++                // A file uri entry without a file type is not usable by other
++                // applications, they either ignore the whole entry or fail to
++                // request its content through the UDMF data loading.
++                const auto fileType = mapLocalPathToUtdFileType(path);
++                auto object = QOhosUdsObject<::OH_UdsFileUri>(
++                    (fileUri.has_value() ? fileUri.value() : pathStd).c_str());
++                QArkUi::callArkUiOrFailOnErrorResult(
++                    Q_OHOS_NAMED_FUNC(::OH_UdsFileUri_SetFileType),
++                    object.data(), fileType);
++
++                qOhosPrintfDebug(
++                    "%s: file uri entry '%s' with type '%s'",
++                    Q_FUNC_INFO,
++                    static_cast<const char *>(object.getContent()), fileType);
++
++                const auto authPolicySet = trySetFileUriAuthPolicy(object.data());
++                qOhosPrintfDebug(
++                    "%s: authorization policy for '%s': %s",
++                    Q_FUNC_INFO, pathStd.c_str(),
++                    QtOhos::mapBoolToTrueFalseStr(authPolicySet));
++
++                return object;
+             })
+         : UdmfRecordEntryFactory::makeForUdsObjectFactory<::OH_UdsHyperlink>(
+             [url]() {
+@@ -550,6 +637,10 @@ std::vector<UdmfRecordEntryMetaFactory> makeRecordEntryMetaFactoriesForMimeDataF
+     std::vector<UdmfRecordEntryMetaFactory> recordEntryMetaFactories;
+     for (auto qStrFormat : mimeDataFormats) {
+         auto format = qStrFormat.toStdString();
++        const auto optUtdTypeId = (format == mimeTextPlain || format == mimeTextHtml
++            || format == mimeTextUriList || format == mimeAppXQtImage)
++            ? std::optional<std::string>()
++            : tryMapMimeTypeToUtdTypeId(format);
+         if (format == mimeTextPlain) {
+             recordEntryMetaFactories.emplace_back(
+                 UdmfRecordEntryMetaFactory{
+@@ -597,11 +688,11 @@ std::vector<UdmfRecordEntryMetaFactory> makeRecordEntryMetaFactoriesForMimeDataF
+                             });
+                     }
+                 });
+-        } else {
++        } else if (!isFlexibleTypeId(optUtdTypeId)) {
+             recordEntryMetaFactories.emplace_back(
+                 UdmfRecordEntryMetaFactory{
+-                    [qStrFormat]() {
+-                        return tryMapMimeTypeToUtdTypeId(qStrFormat.toStdString());
++                    [optUtdTypeId]() {
++                        return optUtdTypeId;
+                     },
+                     [qStrFormat](const QMimeData &mimeData) {
+                         auto dataBytes = mimeData.data(qStrFormat);
+@@ -614,6 +705,10 @@ std::vector<UdmfRecordEntryMetaFactory> makeRecordEntryMetaFactoriesForMimeDataF
+                             });
+                     }
+                 });
++        } else {
++            qOhosPrintfDebug(
++                "%s: skipping format '%s', no standard udmf type for it",
++                Q_FUNC_INFO, format.c_str());
+         }
+     }
+ 
+@@ -745,8 +840,21 @@ std::function<QOhosUdmfData()> makeUdmfDataFactoryFromQMimeDataImpl(
+                     : ::Udmf_ShareOption::SHARE_OPTIONS_CROSS_APP);
+         }
+ 
+-        for (const auto &recordFactory : recordFactories)
+-            udmfData.addRecord(recordFactory());
++        for (const auto &recordFactory : recordFactories) {
++            auto record = recordFactory();
++            auto recordTypes = record.getTypes();
++            auto typesString = std::string();
++            for (const auto &typeId : recordTypes)
++                typesString += (typesString.empty() ? "" : ",") + typeId;
++            qOhosPrintfDebug(
++                "%s: udmf record with types '%s'",
++                Q_FUNC_INFO, typesString.c_str());
++            if (recordTypes.empty()) {
++                qOhosPrintfDebug("%s: skipping empty udmf record", Q_FUNC_INFO);
++                continue;
++            }
++            udmfData.addRecord(std::move(record));
++        }
+ 
+         return udmfData;
+     };
+@@ -810,10 +918,11 @@ QOhosSupplier<std::unique_ptr<QMimeData>> makeDummyQMimeDataFactoryFromUdmfDataT
+                 mimeData->setHtml(dummyText);
+             } else if (type == QOhosUdsMeta<::OH_UdsPixelMap>::udmfMetaId) {
+                 mimeData->setImageData(QImage(1, 1, QImage::Format::Format_RGBA8888));
++            } else if (type == QOhosUdsMeta<::OH_UdsHyperlink>::udmfMetaId) {
++                mimeData->setUrls({});
+             } else if (type == QOhosUdsMeta<::OH_UdsFileUri>::udmfMetaId
+-                       || type == QOhosUdsMeta<::OH_UdsHyperlink>::udmfMetaId
+                        || isUdmfMetaFileType(type)) {
+-                mimeData->setUrls({});
++                mimeData->setUrls({ dummyLocalFileUrl() });
+             }
+         }
+ 
+diff --git a/src/plugins/platforms/ohos/qohosclipboardobject.cpp b/src/plugins/platforms/ohos/qohosclipboardobject.cpp
+index adcc1c8074c..1546eede553 100644
+--- a/src/plugins/platforms/ohos/qohosclipboardobject.cpp
++++ b/src/plugins/platforms/ohos/qohosclipboardobject.cpp
+@@ -263,7 +263,10 @@ void QOhosClipboardObject::setMimeDataSync(
+     if (!mimeData)
+         return;
+ 
+-    auto udmfDataFactory = makeLazyProcessingUdmfDataFactoryFromQMimeData(mimeData, shareInAppOnly);
++    // Cross-app consumers may request the pasteboard content while this
++    // process is suspended, so the data has to be provided eagerly instead of
++    // through the lazy data provider.
++    auto udmfDataFactory = makeUdmfDataFactoryFromQMimeData(*mimeData, shareInAppOnly);
+ 
+     QOhosJsThreadGateway::runAndWait(
+         [&](QOhosJsState &) {
+diff --git a/src/plugins/platforms/ohos/qohosplatformdrag.cpp b/src/plugins/platforms/ohos/qohosplatformdrag.cpp
+index a5b98a328ee..98c67b615b2 100644
+--- a/src/plugins/platforms/ohos/qohosplatformdrag.cpp
++++ b/src/plugins/platforms/ohos/qohosplatformdrag.cpp
+@@ -118,13 +118,18 @@ Qt::DropAction QOhosPlatformDragImpl::drag(QDrag *drag)
+     m_dropAction = drag->defaultAction();
+ 
+     auto dragPixmap = !drag->pixmap().isNull() ? drag->pixmap() : QPlatformDrag::defaultPixmap();
+-    initiatorView->startDrag(
++    const auto dragStarted = initiatorView->startDrag(
+         {dragPixmap.toImage()}, drag->hotSpot(),
+         *drag->mimeData(),
+         [this, eventLoop](Qt::DropAction dropAction) {
+             m_dropAction = dropAction;
+             eventLoop->quit();
+         });
++    if (!dragStarted) {
++        qOhosPrintfError("%s: failed to start drag, dropping the operation", Q_FUNC_INFO);
++        m_activeEventFilterHandle.reset();
++        return Qt::IgnoreAction;
++    }
+ 
+     eventLoop->exec();
+ 
+diff --git a/src/plugins/platforms/ohos/qarkui/qembeddedwindownode.cpp b/src/plugins/platforms/ohos/qarkui/qembeddedwindownode.cpp
+index b829c0debf5..4348e1985d4 100644
+--- a/src/plugins/platforms/ohos/qarkui/qembeddedwindownode.cpp
++++ b/src/plugins/platforms/ohos/qarkui/qembeddedwindownode.cpp
+@@ -565,9 +565,13 @@ std::shared_ptr<void> QEmbeddedWindowNode::startDrag(
+         previewOption.get(), false);
+     dragAction->setDragPreviewOption(*previewOption);
+ 
+-    QArkUi::callArkUiOrFailOnErrorResult(
++    const auto startDragRes = QArkUi::callArkUi(
+         Q_OHOS_NAMED_FUNC(::OH_ArkUI_StartDrag),
+         dragAction->nativePtr());
++    if (startDragRes != ::ARKUI_ERROR_CODE_NO_ERROR) {
++        qOhosPrintfError("%s: OH_ArkUI_StartDrag failed: %d", Q_FUNC_INFO, static_cast<int>(startDragRes));
++        return nullptr;
++    }
+ 
+     return dragAction;
+ }
+diff --git a/src/plugins/platforms/ohos/render/qnativenode.cpp b/src/plugins/platforms/ohos/render/qnativenode.cpp
+index 67db5541629..4646f6d4a25 100644
+--- a/src/plugins/platforms/ohos/render/qnativenode.cpp
++++ b/src/plugins/platforms/ohos/render/qnativenode.cpp
+@@ -415,12 +415,14 @@ void QNativeNode::setSaturation(int saturation)
+         Q_FUNC_INFO);
+ }
+ 
+-void QNativeNode::startDrag(
++bool QNativeNode::startDrag(
+     const std::vector<QImage> &images, const QPointF &hotspot,
+     const QMimeData &mimeData, QOhosConsumer<Qt::DropAction> dropActionConsumer)
+ {
+     auto udmfDataFactory = makeUdmfDataFactoryFromQMimeData(mimeData, {});
+ 
++    auto dragStarted = false;
++
+     QOhosJsThreadGateway::runAndWait(
+         [&](QOhosJsState &) {
+             qOhosPrintfDebug("%s: starting drag", Q_FUNC_INFO);
+@@ -474,8 +476,11 @@ void QNativeNode::startDrag(
+                     }
+                 });
+             context->startedDragHandle = startedDragHandle;
++            dragStarted = (startedDragHandle != nullptr);
+     },
+     Q_FUNC_INFO);
++
++    return dragStarted;
+ }
+ 
+ void QNativeNode::enableDropDisallowedBadge()
+diff --git a/src/plugins/platforms/ohos/render/qnativenode.h b/src/plugins/platforms/ohos/render/qnativenode.h
+index 2f1378ff2cb..948a5dc8035 100644
+--- a/src/plugins/platforms/ohos/render/qnativenode.h
++++ b/src/plugins/platforms/ohos/render/qnativenode.h
+@@ -62,7 +62,7 @@ public:
+     void setContrast(int contrast);
+     void setSaturation(int saturation);
+     void setTransparentForInput(bool transparentForInput);
+-    void startDrag(
++    bool startDrag(
+         const std::vector<QImage> &images, const QPointF &hotspot,
+         const QMimeData &mimeData, QOhosConsumer<Qt::DropAction> dropActionConsumer);
+     void enableDropDisallowedBadge();
+diff --git a/src/plugins/platforms/ohos/render/qohosnativedrageventshandler.cpp b/src/plugins/platforms/ohos/render/qohosnativedrageventshandler.cpp
+index 190f225ddb7..d8961846516 100644
+--- a/src/plugins/platforms/ohos/render/qohosnativedrageventshandler.cpp
++++ b/src/plugins/platforms/ohos/render/qohosnativedrageventshandler.cpp
+@@ -156,7 +156,7 @@ template<typename Context, typename Result>
+ std::optional<Result> tryRunInQtThreadAndGetResult(
+     QtOhos::QThreadSafeRef<Context> context, std::function<Result(Context &)> qtThreadProcessFunc)
+ {
+-    constexpr auto maxResultWaitTime = ch::milliseconds(50);
++    constexpr auto maxResultWaitTime = ch::milliseconds(500);
+ 
+     auto resultPromise = std::make_shared<std::promise<Result>>();
+     auto resultFuture = resultPromise->get_future();

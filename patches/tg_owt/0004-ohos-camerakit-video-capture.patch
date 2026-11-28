@@ -1,0 +1,780 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 44186587..be7c8049 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -138,8 +138,10 @@ if (TG_OWT_SPECIAL_TARGET STREQUAL "ohos")
+     PRIVATE
+         modules/video_capture/ohos/device_info_ohos.cc
+         modules/video_capture/ohos/device_info_ohos.h
++        modules/video_capture/ohos/video_capture_ohos.cc
++        modules/video_capture/ohos/video_capture_ohos.h
+     )
+-    target_link_libraries(tg_owt PRIVATE ohcamera)
++    target_link_libraries(tg_owt PRIVATE ohcamera native_buffer native_image native_window)
+ endif()
+ 
+ if (is_x86 OR is_x64)
+diff --git a/src/modules/video_capture/ohos/video_capture_ohos.cc b/src/modules/video_capture/ohos/video_capture_ohos.cc
+new file mode 100644
+index 00000000..3e6a196e
+--- /dev/null
++++ b/src/modules/video_capture/ohos/video_capture_ohos.cc
+@@ -0,0 +1,628 @@
++/*
++ *  Copyright (c) 2026 The WebRTC project authors. All Rights Reserved.
++ *
++ *  Use of this source code is governed by a BSD-style license
++ *  that can be found in the LICENSE file in the root of the source
++ *  tree. An additional intellectual property rights grant can be
++ *  found in the file PATENTS. All contributing project authors may
++ *  be found in the AUTHORS file in the root of the source tree.
++ */
++
++#include "modules/video_capture/ohos/video_capture_ohos.h"
++
++#include <ohcamera/camera_input.h>
++#include <ohcamera/camera_manager.h>
++#include <ohcamera/capture_session.h>
++#include <ohcamera/video_output.h>
++#include <native_buffer/native_buffer.h>
++#include <native_image/graphic_error_code.h>
++#include <native_window/external_window.h>
++
++#include <algorithm>
++#include <cstdlib>
++#include <cstring>
++
++#include "api/scoped_refptr.h"
++#include "rtc_base/logging.h"
++#include "rtc_base/time_utils.h"
++
++namespace webrtc {
++namespace videocapturemodule {
++namespace {
++
++VideoType CameraFormatToVideoType(Camera_Format format) {
++  return format == CAMERA_FORMAT_YUV_420_SP ? VideoType::kNV12
++                                             : VideoType::kUnknown;
++}
++
++bool IsBetterProfile(const Camera_VideoProfile& candidate,
++                     const Camera_VideoProfile* current,
++                     const VideoCaptureCapability& requested) {
++  if (!current) {
++    return true;
++  }
++
++  const auto candidateDistance =
++      std::abs(static_cast<int>(candidate.size.width) - requested.width) +
++      std::abs(static_cast<int>(candidate.size.height) - requested.height) +
++      std::abs(static_cast<int>(candidate.range.max) - requested.maxFPS);
++  const auto currentDistance =
++      std::abs(static_cast<int>(current->size.width) - requested.width) +
++      std::abs(static_cast<int>(current->size.height) - requested.height) +
++      std::abs(static_cast<int>(current->range.max) - requested.maxFPS);
++  return candidateDistance < currentDistance;
++}
++
++}  // namespace
++
++rtc::scoped_refptr<VideoCaptureModule> VideoCaptureOhos::Create(
++    const char* deviceUniqueIdUTF8) {
++  if (!deviceUniqueIdUTF8) {
++    return nullptr;
++  }
++
++  auto capture = rtc::make_ref_counted<VideoCaptureOhos>();
++  if (capture->Init(deviceUniqueIdUTF8) != 0) {
++    return nullptr;
++  }
++  return capture;
++}
++
++VideoCaptureOhos::VideoCaptureOhos() = default;
++
++VideoCaptureOhos::~VideoCaptureOhos() {
++  StopCapture();
++}
++
++int32_t VideoCaptureOhos::Init(const char* deviceUniqueIdUTF8) {
++  RTC_DCHECK_RUN_ON(&api_checker_);
++  if (!deviceUniqueIdUTF8 || !deviceUniqueIdUTF8[0]) {
++    return -1;
++  }
++
++  const auto length = strlen(deviceUniqueIdUTF8);
++  if (length >= kVideoCaptureUniqueNameLength) {
++    return -1;
++  }
++
++  _deviceUniqueId = new char[length + 1];
++  memcpy(_deviceUniqueId, deviceUniqueIdUTF8, length + 1);
++  device_unique_id_ = deviceUniqueIdUTF8;
++  RTC_LOG(LS_INFO) << "OHOS Camera capture module initialized: id="
++                   << device_unique_id_;
++  return 0;
++}
++
++int32_t VideoCaptureOhos::StartCapture(
++    const VideoCaptureCapability& capability) {
++  RTC_DCHECK_RUN_ON(&api_checker_);
++  if (capture_started_) {
++    StopCapture();
++  }
++
++  _requestedCapability = capability;
++  if (!Configure(capability)) {
++    ReleaseCameraObjects();
++    return -1;
++  }
++
++  {
++    const std::lock_guard lock(frame_mutex_);
++    stop_requested_ = false;
++    frame_available_ = false;
++  }
++  capture_thread_ = std::thread(&VideoCaptureOhos::CaptureThreadMain, this);
++
++  auto result = OH_CaptureSession_Start(capture_session_);
++  RTC_LOG(LS_INFO) << "OHOS Camera capture session start: result="
++                   << static_cast<int>(result);
++  if (result != CAMERA_OK) {
++    StopCapture();
++    return -1;
++  }
++
++  result = OH_VideoOutput_Start(video_output_);
++  RTC_LOG(LS_INFO) << "OHOS Camera video output start: result="
++                   << static_cast<int>(result);
++  if (result != CAMERA_OK) {
++    StopCapture();
++    return -1;
++  }
++
++  capture_started_ = true;
++  RTC_LOG(LS_INFO) << "OHOS Camera capture started: id=" << device_unique_id_
++                   << ", size=" << active_capability_.width << "x"
++                   << active_capability_.height << ", fps="
++                   << active_capability_.maxFPS;
++  return 0;
++}
++
++int32_t VideoCaptureOhos::StopCapture() {
++  {
++    const std::lock_guard lock(frame_mutex_);
++    stop_requested_ = true;
++    frame_available_ = true;
++  }
++  frame_condition_.notify_one();
++  StopWorker();
++
++  if (video_output_) {
++    const auto result = OH_VideoOutput_Stop(video_output_);
++    RTC_LOG(LS_INFO) << "OHOS Camera video output stop: result="
++                     << static_cast<int>(result);
++  }
++  if (capture_session_) {
++    const auto result = OH_CaptureSession_Stop(capture_session_);
++    RTC_LOG(LS_INFO) << "OHOS Camera capture session stop: result="
++                     << static_cast<int>(result);
++  }
++  if (camera_input_) {
++    const auto result = OH_CameraInput_Close(camera_input_);
++    RTC_LOG(LS_INFO) << "OHOS Camera input close: result="
++                     << static_cast<int>(result);
++  }
++
++  ReleaseCameraObjects();
++  capture_started_ = false;
++  return 0;
++}
++
++bool VideoCaptureOhos::CaptureStarted() {
++  return capture_started_;
++}
++
++int32_t VideoCaptureOhos::CaptureSettings(
++    VideoCaptureCapability& settings) {
++  if (!capture_started_) {
++    return -1;
++  }
++  settings = active_capability_;
++  return 0;
++}
++
++bool VideoCaptureOhos::Configure(const VideoCaptureCapability& requested) {
++  Camera_Device* cameras = nullptr;
++  uint32_t camera_count = 0;
++  Camera_OutputCapability* output_capability = nullptr;
++  bool configured = false;
++
++  do {
++    auto result = OH_Camera_GetCameraManager(&camera_manager_);
++    RTC_LOG(LS_INFO) << "OHOS Camera capture get manager: result="
++                     << static_cast<int>(result);
++    if (result != CAMERA_OK || !camera_manager_) {
++      break;
++    }
++
++    result = OH_CameraManager_GetSupportedCameras(
++        camera_manager_, &cameras, &camera_count);
++    RTC_LOG(LS_INFO) << "OHOS Camera capture enumerate: result="
++                     << static_cast<int>(result) << ", count=" << camera_count;
++    if (result != CAMERA_OK || !cameras) {
++      break;
++    }
++
++    const Camera_Device* selected_camera = nullptr;
++    for (uint32_t i = 0; i != camera_count; ++i) {
++      if (cameras[i].cameraId &&
++          device_unique_id_ == cameras[i].cameraId) {
++        selected_camera = &cameras[i];
++        break;
++      }
++    }
++    if (!selected_camera) {
++      RTC_LOG(LS_ERROR) << "OHOS Camera capture unknown device: id="
++                        << device_unique_id_;
++      break;
++    }
++
++    result = OH_CameraManager_GetSupportedCameraOutputCapability(
++        camera_manager_, selected_camera, &output_capability);
++    RTC_LOG(LS_INFO) << "OHOS Camera capture capabilities: result="
++                     << static_cast<int>(result);
++    if (result != CAMERA_OK || !output_capability) {
++      break;
++    }
++
++    const Camera_VideoProfile* selected_profile = nullptr;
++    for (uint32_t i = 0; i != output_capability->videoProfilesSize; ++i) {
++      const auto* profile = output_capability->videoProfiles[i];
++      if (!profile || CameraFormatToVideoType(profile->format) ==
++                          VideoType::kUnknown) {
++        continue;
++      }
++      if (IsBetterProfile(*profile, selected_profile, requested)) {
++        selected_profile = profile;
++      }
++    }
++    if (!selected_profile) {
++      RTC_LOG(LS_ERROR) << "OHOS Camera capture has no YUV video profile: id="
++                        << device_unique_id_;
++      break;
++    }
++    video_profile_ = *selected_profile;
++    active_capability_.width = video_profile_.size.width;
++    active_capability_.height = video_profile_.size.height;
++    active_capability_.maxFPS = std::min<int32_t>(
++        video_profile_.range.max,
++        requested.maxFPS > 0 ? requested.maxFPS : video_profile_.range.max);
++    active_capability_.videoType = VideoType::kNV12;
++    RTC_LOG(LS_INFO) << "OHOS Camera capture profile: format="
++                     << static_cast<int>(video_profile_.format) << ", size="
++                     << active_capability_.width << "x"
++                     << active_capability_.height << ", fps="
++                     << video_profile_.range.min << "-"
++                     << video_profile_.range.max;
++
++    result = OH_CameraManager_CreateCameraInput(
++        camera_manager_, selected_camera, &camera_input_);
++    RTC_LOG(LS_INFO) << "OHOS Camera input create: result="
++                     << static_cast<int>(result);
++    if (result != CAMERA_OK || !camera_input_) {
++      break;
++    }
++
++    CameraInput_Callbacks input_callbacks = {
++        .onError = &VideoCaptureOhos::OnInputError,
++    };
++    result = OH_CameraInput_RegisterCallback(camera_input_, &input_callbacks);
++    RTC_LOG(LS_INFO) << "OHOS Camera input callback register: result="
++                     << static_cast<int>(result);
++    if (result != CAMERA_OK) {
++      break;
++    }
++
++    result = OH_CameraInput_Open(camera_input_);
++    RTC_LOG(LS_INFO) << "OHOS Camera input open: result="
++                     << static_cast<int>(result);
++    if (result != CAMERA_OK) {
++      break;
++    }
++
++    native_image_ = OH_ConsumerSurface_Create();
++    if (!native_image_) {
++      RTC_LOG(LS_ERROR) << "OHOS Camera consumer surface create failed";
++      break;
++    }
++    auto native_result = OH_ConsumerSurface_SetDefaultUsage(
++        native_image_, NATIVEBUFFER_USAGE_CPU_READ |
++                         NATIVEBUFFER_USAGE_CPU_READ_OFTEN);
++    RTC_LOG(LS_INFO) << "OHOS Camera consumer surface usage: result="
++                     << native_result;
++    if (native_result != 0) {
++      break;
++    }
++    native_result = OH_ConsumerSurface_SetDefaultSize(
++        native_image_, active_capability_.width, active_capability_.height);
++    RTC_LOG(LS_INFO) << "OHOS Camera consumer surface size: result="
++                     << native_result;
++    if (native_result != 0) {
++      break;
++    }
++    uint64_t surface_id = 0;
++    native_result = OH_NativeImage_GetSurfaceId(native_image_, &surface_id);
++    RTC_LOG(LS_INFO) << "OHOS Camera consumer surface id: result="
++                     << native_result << ", id=" << surface_id;
++    if (native_result != 0) {
++      break;
++    }
++    surface_id_ = std::to_string(surface_id);
++
++    result = OH_CameraManager_CreateVideoOutput(
++        camera_manager_, &video_profile_, surface_id_.c_str(),
++        &video_output_);
++    RTC_LOG(LS_INFO) << "OHOS Camera video output create: result="
++                     << static_cast<int>(result);
++    if (result != CAMERA_OK || !video_output_) {
++      break;
++    }
++
++    VideoOutput_Callbacks output_callbacks = {
++        .onFrameStart = &VideoCaptureOhos::OnVideoFrameStart,
++        .onFrameEnd = &VideoCaptureOhos::OnVideoFrameEnd,
++        .onError = &VideoCaptureOhos::OnVideoError,
++    };
++    result = OH_VideoOutput_RegisterCallback(video_output_, &output_callbacks);
++    RTC_LOG(LS_INFO) << "OHOS Camera video output callback register: result="
++                     << static_cast<int>(result);
++    if (result != CAMERA_OK) {
++      break;
++    }
++    const auto requested_fps = std::max<int32_t>(1, active_capability_.maxFPS);
++    result = OH_VideoOutput_SetFrameRate(video_output_,
++                                         std::min<int32_t>(
++                                             video_profile_.range.min,
++                                             requested_fps),
++                                         requested_fps);
++    RTC_LOG(LS_INFO) << "OHOS Camera video output frame rate: result="
++                     << static_cast<int>(result);
++    if (result != CAMERA_OK) {
++      break;
++    }
++
++    result = OH_CameraManager_CreateCaptureSession(
++        camera_manager_, &capture_session_);
++    RTC_LOG(LS_INFO) << "OHOS Camera capture session create: result="
++                     << static_cast<int>(result);
++    if (result != CAMERA_OK || !capture_session_) {
++      break;
++    }
++
++    CaptureSession_Callbacks session_callbacks = {
++        .onFocusStateChange = nullptr,
++        .onError = &VideoCaptureOhos::OnSessionError,
++    };
++    result = OH_CaptureSession_RegisterCallback(capture_session_,
++                                                 &session_callbacks);
++    RTC_LOG(LS_INFO) << "OHOS Camera session callback register: result="
++                     << static_cast<int>(result);
++    if (result != CAMERA_OK) {
++      break;
++    }
++    result = OH_CaptureSession_SetSessionMode(capture_session_, NORMAL_VIDEO);
++    RTC_LOG(LS_INFO) << "OHOS Camera session mode: result="
++                     << static_cast<int>(result);
++    if (result != CAMERA_OK) {
++      break;
++    }
++    result = OH_CaptureSession_BeginConfig(capture_session_);
++    RTC_LOG(LS_INFO) << "OHOS Camera session begin config: result="
++                     << static_cast<int>(result);
++    if (result != CAMERA_OK) {
++      break;
++    }
++    result = OH_CaptureSession_AddInput(capture_session_, camera_input_);
++    RTC_LOG(LS_INFO) << "OHOS Camera session add input: result="
++                     << static_cast<int>(result);
++    if (result != CAMERA_OK) {
++      break;
++    }
++    result = OH_CaptureSession_AddVideoOutput(capture_session_, video_output_);
++    RTC_LOG(LS_INFO) << "OHOS Camera session add video output: result="
++                     << static_cast<int>(result);
++    if (result != CAMERA_OK) {
++      break;
++    }
++    result = OH_CaptureSession_CommitConfig(capture_session_);
++    RTC_LOG(LS_INFO) << "OHOS Camera session commit config: result="
++                     << static_cast<int>(result);
++    if (result != CAMERA_OK) {
++      break;
++    }
++
++    OH_OnFrameAvailableListener listener = {
++        .context = this,
++        .onFrameAvailable = &VideoCaptureOhos::OnFrameAvailable,
++    };
++    native_result = OH_NativeImage_SetOnFrameAvailableListener(native_image_,
++                                                                listener);
++    RTC_LOG(LS_INFO) << "OHOS Camera frame listener register: result="
++                     << native_result;
++    if (native_result != 0) {
++      break;
++    }
++    frame_buffer_.resize(static_cast<size_t>(active_capability_.width) *
++                         active_capability_.height * 3 / 2);
++    configured = true;
++  } while (false);
++
++  if (output_capability) {
++    const auto result = OH_CameraManager_DeleteSupportedCameraOutputCapability(
++        camera_manager_, output_capability);
++    RTC_LOG(LS_INFO) << "OHOS Camera delete output capability: result="
++                     << static_cast<int>(result);
++  }
++  if (cameras) {
++    const auto result = OH_CameraManager_DeleteSupportedCameras(
++        camera_manager_, cameras, camera_count);
++    RTC_LOG(LS_INFO) << "OHOS Camera delete devices: result="
++                     << static_cast<int>(result);
++  }
++  return configured;
++}
++
++void VideoCaptureOhos::CaptureThreadMain() {
++  RTC_LOG(LS_INFO) << "OHOS Camera capture worker started";
++  for (;;) {
++    {
++      std::unique_lock lock(frame_mutex_);
++      frame_condition_.wait(lock, [this] {
++        return stop_requested_ || frame_available_;
++      });
++      if (stop_requested_) {
++        break;
++      }
++      frame_available_ = false;
++    }
++    ProcessFrame();
++  }
++  RTC_LOG(LS_INFO) << "OHOS Camera capture worker stopped: frames="
++                   << frame_count_;
++}
++
++void VideoCaptureOhos::ProcessFrame() {
++  OHNativeWindowBuffer* window_buffer = nullptr;
++  int fence_fd = -1;
++  auto result = OH_NativeImage_AcquireNativeWindowBuffer(
++      native_image_, &window_buffer, &fence_fd);
++  if (result != 0 || !window_buffer) {
++    if (result != NATIVE_ERROR_NO_BUFFER) {
++      RTC_LOG(LS_WARNING) << "OHOS Camera acquire frame failed: result="
++                          << result;
++    }
++    return;
++  }
++
++  auto reference_result =
++      OH_NativeWindow_NativeObjectReference(window_buffer);
++  if (reference_result != 0) {
++    RTC_LOG(LS_WARNING) << "OHOS Camera reference frame buffer failed: result="
++                        << reference_result;
++    OH_NativeImage_ReleaseNativeWindowBuffer(native_image_, window_buffer,
++                                             fence_fd);
++    return;
++  }
++
++  const auto copied = CopyFrame(window_buffer, fence_fd, active_capability_);
++  OH_NativeWindow_NativeObjectUnreference(window_buffer);
++  const auto release_result = OH_NativeImage_ReleaseNativeWindowBuffer(
++      native_image_, window_buffer, fence_fd);
++  if (release_result != 0) {
++    RTC_LOG(LS_WARNING) << "OHOS Camera release frame buffer failed: result="
++                        << release_result;
++  }
++  if (!copied) {
++    return;
++  }
++
++  ++frame_count_;
++  if (frame_count_ == 1 || frame_count_ % 30 == 0) {
++    RTC_LOG(LS_INFO) << "OHOS Camera frame delivered: count=" << frame_count_
++                     << ", size=" << active_capability_.width << "x"
++                     << active_capability_.height;
++  }
++  IncomingFrame(frame_buffer_.data(), frame_buffer_.size(), active_capability_,
++                0);
++}
++
++bool VideoCaptureOhos::CopyFrame(
++    OHNativeWindowBuffer* window_buffer,
++    int,
++    const VideoCaptureCapability& capability) {
++  OH_NativeBuffer* native_buffer = nullptr;
++  auto result = OH_NativeBuffer_FromNativeWindowBuffer(window_buffer,
++                                                        &native_buffer);
++  if (result != 0 || !native_buffer) {
++    RTC_LOG(LS_WARNING) << "OHOS Camera convert frame buffer failed: result="
++                        << result;
++    return false;
++  }
++
++  OH_NativeBuffer_Config config{};
++  OH_NativeBuffer_GetConfig(native_buffer, &config);
++  if (config.width != capability.width || config.height != capability.height) {
++    RTC_LOG(LS_WARNING) << "OHOS Camera frame size mismatch: buffer="
++                        << config.width << "x" << config.height
++                        << ", expected=" << capability.width << "x"
++                        << capability.height;
++    return false;
++  }
++
++  void* mapped = nullptr;
++  OH_NativeBuffer_Planes planes{};
++  result = OH_NativeBuffer_MapPlanes(native_buffer, &mapped, &planes);
++  if (result != 0 || !mapped || planes.planeCount < 2) {
++    RTC_LOG(LS_WARNING) << "OHOS Camera map YUV frame failed: result="
++                        << result << ", planes=" << planes.planeCount;
++    if (mapped) {
++      OH_NativeBuffer_Unmap(native_buffer);
++    }
++    return false;
++  }
++
++  const auto width = static_cast<size_t>(capability.width);
++  const auto height = static_cast<size_t>(capability.height);
++  auto* source = static_cast<const uint8_t*>(mapped);
++  const auto& y_plane = planes.planes[0];
++  const auto& uv_plane = planes.planes[1];
++  auto* y_destination = frame_buffer_.data();
++  auto* uv_destination = y_destination + width * height;
++  for (size_t row = 0; row != height; ++row) {
++    memcpy(y_destination + row * width,
++           source + y_plane.offset + row * y_plane.rowStride, width);
++  }
++  for (size_t row = 0; row != (height + 1) / 2; ++row) {
++    memcpy(uv_destination + row * width,
++           source + uv_plane.offset + row * uv_plane.rowStride, width);
++  }
++
++  OH_NativeBuffer_Unmap(native_buffer);
++  return true;
++}
++
++void VideoCaptureOhos::ReleaseCameraObjects() {
++  if (native_image_) {
++    OH_NativeImage_UnsetOnFrameAvailableListener(native_image_);
++  }
++  if (video_output_) {
++    VideoOutput_Callbacks callbacks = {
++        .onFrameStart = &VideoCaptureOhos::OnVideoFrameStart,
++        .onFrameEnd = &VideoCaptureOhos::OnVideoFrameEnd,
++        .onError = &VideoCaptureOhos::OnVideoError,
++    };
++    OH_VideoOutput_UnregisterCallback(video_output_, &callbacks);
++    OH_VideoOutput_Release(video_output_);
++    video_output_ = nullptr;
++  }
++  if (capture_session_) {
++    CaptureSession_Callbacks callbacks = {
++        .onFocusStateChange = nullptr,
++        .onError = &VideoCaptureOhos::OnSessionError,
++    };
++    OH_CaptureSession_UnregisterCallback(capture_session_, &callbacks);
++    OH_CaptureSession_Release(capture_session_);
++    capture_session_ = nullptr;
++  }
++  if (camera_input_) {
++    CameraInput_Callbacks callbacks = {
++        .onError = &VideoCaptureOhos::OnInputError,
++    };
++    OH_CameraInput_UnregisterCallback(camera_input_, &callbacks);
++    OH_CameraInput_Release(camera_input_);
++    camera_input_ = nullptr;
++  }
++  if (native_image_) {
++    OH_NativeImage_Destroy(&native_image_);
++  }
++  if (camera_manager_) {
++    OH_Camera_DeleteCameraManager(camera_manager_);
++    camera_manager_ = nullptr;
++  }
++  surface_id_.clear();
++  frame_buffer_.clear();
++}
++
++void VideoCaptureOhos::StopWorker() {
++  if (capture_thread_.joinable()) {
++    capture_thread_.join();
++  }
++}
++
++void VideoCaptureOhos::OnFrameAvailable(void* context) {
++  auto* capture = static_cast<VideoCaptureOhos*>(context);
++  if (!capture) {
++    return;
++  }
++  {
++    const std::lock_guard lock(capture->frame_mutex_);
++    if (!capture->stop_requested_) {
++      capture->frame_available_ = true;
++    }
++  }
++  capture->frame_condition_.notify_one();
++}
++
++void VideoCaptureOhos::OnInputError(const Camera_Input*,
++                                    Camera_ErrorCode errorCode) {
++  RTC_LOG(LS_ERROR) << "OHOS Camera input error: code="
++                    << static_cast<int>(errorCode);
++}
++
++void VideoCaptureOhos::OnSessionError(Camera_CaptureSession*,
++                                      Camera_ErrorCode errorCode) {
++  RTC_LOG(LS_ERROR) << "OHOS Camera session error: code="
++                    << static_cast<int>(errorCode);
++}
++
++void VideoCaptureOhos::OnVideoFrameStart(Camera_VideoOutput*) {}
++
++void VideoCaptureOhos::OnVideoFrameEnd(Camera_VideoOutput*, int32_t) {}
++
++void VideoCaptureOhos::OnVideoError(Camera_VideoOutput*,
++                                    Camera_ErrorCode errorCode) {
++  RTC_LOG(LS_ERROR) << "OHOS Camera video output error: code="
++                    << static_cast<int>(errorCode);
++}
++
++}  // namespace videocapturemodule
++}  // namespace webrtc
+diff --git a/src/modules/video_capture/ohos/video_capture_ohos.h b/src/modules/video_capture/ohos/video_capture_ohos.h
+new file mode 100644
+index 00000000..17507caf
+--- /dev/null
++++ b/src/modules/video_capture/ohos/video_capture_ohos.h
+@@ -0,0 +1,91 @@
++/*
++ *  Copyright (c) 2026 The WebRTC project authors. All Rights Reserved.
++ *
++ *  Use of this source code is governed by a BSD-style license
++ *  that can be found in the LICENSE file in the root of the source
++ *  tree. An additional intellectual property rights grant can be
++ *  found in the file PATENTS. All contributing project authors may
++ *  be found in the AUTHORS file in the root of the source tree.
++ */
++
++#ifndef MODULES_VIDEO_CAPTURE_OHOS_VIDEO_CAPTURE_OHOS_H_
++#define MODULES_VIDEO_CAPTURE_OHOS_VIDEO_CAPTURE_OHOS_H_
++
++#include <atomic>
++#include <condition_variable>
++#include <mutex>
++#include <string>
++#include <thread>
++#include <vector>
++
++#include <ohcamera/camera.h>
++#include <native_image/native_image.h>
++
++#include "modules/video_capture/video_capture_impl.h"
++
++struct Camera_CaptureSession;
++struct Camera_Input;
++struct Camera_VideoOutput;
++struct OH_NativeImage;
++
++namespace webrtc {
++namespace videocapturemodule {
++
++class VideoCaptureOhos : public VideoCaptureImpl {
++ public:
++  static rtc::scoped_refptr<VideoCaptureModule> Create(
++      const char* deviceUniqueIdUTF8);
++
++  VideoCaptureOhos();
++  ~VideoCaptureOhos() override;
++
++  int32_t Init(const char* deviceUniqueIdUTF8);
++  int32_t StartCapture(const VideoCaptureCapability& capability) override;
++  int32_t StopCapture() override;
++  bool CaptureStarted() override;
++  int32_t CaptureSettings(VideoCaptureCapability& settings) override;
++
++ private:
++  static void OnFrameAvailable(void* context);
++  static void OnInputError(const Camera_Input* input,
++                           Camera_ErrorCode errorCode);
++  static void OnSessionError(Camera_CaptureSession* session,
++                             Camera_ErrorCode errorCode);
++  static void OnVideoFrameStart(Camera_VideoOutput* output);
++  static void OnVideoFrameEnd(Camera_VideoOutput* output, int32_t frameCount);
++  static void OnVideoError(Camera_VideoOutput* output,
++                           Camera_ErrorCode errorCode);
++
++  bool Configure(const VideoCaptureCapability& capability);
++  void CaptureThreadMain();
++  void ProcessFrame();
++  bool CopyFrame(OHNativeWindowBuffer* windowBuffer,
++                 int fenceFd,
++                 const VideoCaptureCapability& capability);
++  void ReleaseCameraObjects();
++  void StopWorker();
++
++  Camera_Manager* camera_manager_ = nullptr;
++  Camera_Input* camera_input_ = nullptr;
++  Camera_CaptureSession* capture_session_ = nullptr;
++  Camera_VideoOutput* video_output_ = nullptr;
++  OH_NativeImage* native_image_ = nullptr;
++  Camera_VideoProfile video_profile_{};
++  VideoCaptureCapability active_capability_;
++  std::string device_unique_id_;
++  std::string surface_id_;
++  std::vector<uint8_t> frame_buffer_;
++
++  std::mutex frame_mutex_;
++  std::condition_variable frame_condition_;
++  std::thread capture_thread_;
++  bool frame_available_ = false;
++  bool stop_requested_ = false;
++  std::atomic<bool> capture_started_{false};
++  uint64_t frame_count_ = 0;
++};
++
++}  // namespace videocapturemodule
++}  // namespace webrtc
++
++#endif  // MODULES_VIDEO_CAPTURE_OHOS_VIDEO_CAPTURE_OHOS_H_
+diff --git a/src/modules/video_capture/video_capture_factory.cc b/src/modules/video_capture/video_capture_factory.cc
+index d38c4e0e..6e46efa3 100644
+--- a/src/modules/video_capture/video_capture_factory.cc
++++ b/src/modules/video_capture/video_capture_factory.cc
+@@ -14,13 +14,16 @@
+ 
+ #if defined(__OHOS__)
+ #include "modules/video_capture/ohos/device_info_ohos.h"
++#include "modules/video_capture/ohos/video_capture_ohos.h"
+ #endif
+ 
+ namespace webrtc {
+ 
+ rtc::scoped_refptr<VideoCaptureModule> VideoCaptureFactory::Create(
+     const char* deviceUniqueIdUTF8) {
+-#if defined(__OHOS__) || defined(WEBRTC_ANDROID) || defined(WEBRTC_MAC)
++#if defined(__OHOS__)
++  return videocapturemodule::VideoCaptureOhos::Create(deviceUniqueIdUTF8);
++#elif defined(WEBRTC_ANDROID) || defined(WEBRTC_MAC)
+   return nullptr;
+ #else
+   return videocapturemodule::VideoCaptureImpl::Create(deviceUniqueIdUTF8);
+@@ -32,7 +35,9 @@ rtc::scoped_refptr<VideoCaptureModule> VideoCaptureFactory::Create(
+     const char* deviceUniqueIdUTF8) {
+ // This is only implemented on pure Linux and WEBRTC_LINUX is defined for
+ // Android as well
+-#if !defined(WEBRTC_LINUX) || defined(WEBRTC_ANDROID)
++#if defined(__OHOS__)
++  return videocapturemodule::VideoCaptureOhos::Create(deviceUniqueIdUTF8);
++#elif !defined(WEBRTC_LINUX) || defined(WEBRTC_ANDROID)
+   return nullptr;
+ #else
+   return videocapturemodule::VideoCaptureImpl::Create(options,

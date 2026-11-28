@@ -1,20 +1,5 @@
-From 20a89f9fa8adbdbc3c67537664928b63425516d1 Mon Sep 17 00:00:00 2001
-From: Codex <codex@openai.com>
-Date: Sat, 18 Jul 2026 21:54:52 +0800
-Subject: [PATCH] Add OHOS WebRTC platform stub
-
----
- CMakeLists.txt                                | 32 +++++++-
- .../platform/ohos/webrtc_environment_ohos.cpp | 74 +++++++++++++++++++
- .../platform/ohos/webrtc_environment_ohos.h   | 41 ++++++++++
- webrtc/webrtc_create_adm.cpp                  |  6 ++
- webrtc/webrtc_environment.cpp                 |  6 ++
- 5 files changed, 158 insertions(+), 1 deletion(-)
- create mode 100644 webrtc/platform/ohos/webrtc_environment_ohos.cpp
- create mode 100644 webrtc/platform/ohos/webrtc_environment_ohos.h
-
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index d3c786b..603b4bd 100644
+index d3c786b..592806e 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -48,6 +48,8 @@ PRIVATE
@@ -26,16 +11,12 @@ index d3c786b..603b4bd 100644
      webrtc/platform/win/webrtc_environment_win.cpp
      webrtc/platform/win/webrtc_environment_win.h
      webrtc/platform/win/webrtc_loopback_adm_win.cpp
-@@ -74,6 +76,28 @@ elseif (LINUX)
+@@ -74,6 +76,24 @@ elseif (LINUX)
      )
  endif()
  
 +if (DESKTOP_APP_OHOS)
 +    remove_target_sources(lib_webrtc ${src_loc}
-+        webrtc/details/webrtc_environment_openal.cpp
-+        webrtc/details/webrtc_environment_openal.h
-+        webrtc/details/webrtc_openal_adm.cpp
-+        webrtc/details/webrtc_openal_adm.h
 +        webrtc/platform/linux/webrtc_environment_linux.cpp
 +        webrtc/platform/linux/webrtc_environment_linux.h
 +        webrtc/platform/linux/webrtc_loopback_adm_linux.cpp
@@ -55,7 +36,7 @@ index d3c786b..603b4bd 100644
  target_include_directories(lib_webrtc
  PUBLIC
      ${src_loc}
-@@ -84,11 +108,17 @@ PUBLIC
+@@ -84,11 +104,27 @@ PUBLIC
      desktop-app::lib_base
      desktop-app::lib_ffmpeg
      desktop-app::external_qt
@@ -64,22 +45,666 @@ index d3c786b..603b4bd 100644
      desktop-app::external_webrtc
  )
  
-+if (NOT DESKTOP_APP_OHOS)
++target_link_libraries(lib_webrtc
++PUBLIC
++    desktop-app::external_openal
++)
++
++if (DESKTOP_APP_OHOS)
++    if (OHOS_ARCH STREQUAL "x86_64")
++        set(OHOS_AUDIO_TARGET "x86_64-linux-ohos")
++    else()
++        set(OHOS_AUDIO_TARGET "aarch64-linux-ohos")
++    endif()
 +    target_link_libraries(lib_webrtc
 +    PUBLIC
-+        desktop-app::external_openal
++        "${OHOS_SDK_ROOT}/native/sysroot/usr/lib/${OHOS_AUDIO_TARGET}/libohaudio.so"
 +    )
 +endif()
 +
  if (APPLE)
      target_link_libraries(lib_webrtc
      PRIVATE
+diff --git a/webrtc/details/webrtc_environment_openal.cpp b/webrtc/details/webrtc_environment_openal.cpp
+index e96fb4a..5910cb4 100644
+--- a/webrtc/details/webrtc_environment_openal.cpp
++++ b/webrtc/details/webrtc_environment_openal.cpp
+@@ -20,7 +20,9 @@ void EnumerateDevices(DeviceType type, Callback &&callback) {
+ 		? ALC_ALL_DEVICES_SPECIFIER
+ 		: ALC_CAPTURE_DEVICE_SPECIFIER;
+ 	auto devices = alcGetString(nullptr, specifier);
+-	Assert(devices != nullptr);
++	if (!devices) {
++		return;
++	}
+ 	while (*devices != 0) {
+ 		callback(devices);
+ 		while (*devices != 0) {
+@@ -45,6 +47,10 @@ void EnumerateDevices(DeviceType type, Callback &&callback) {
+ 	};
+ }
+ 
++#ifdef DESKTOP_APP_OHOS
++const auto kOHAudioCaptureId = u"ohaudio-default"_q;
++#endif
++
+ } // namespace
+ 
+ EnvironmentOpenAL::EnvironmentOpenAL(not_null<EnvironmentDelegate*> delegate)
+@@ -60,6 +66,11 @@ QString EnvironmentOpenAL::defaultId(DeviceType type) {
+ 
+ QString EnvironmentOpenAL::DefaultId(DeviceType type) {
+ 	Expects(type == DeviceType::Playback || type == DeviceType::Capture);
++#ifdef DESKTOP_APP_OHOS
++	if (type == DeviceType::Capture) {
++		return kOHAudioCaptureId;
++	}
++#endif
+ 
+ 	[[maybe_unused]] const auto reenumerate = alcGetString(
+ 		nullptr,
+@@ -67,10 +78,12 @@ QString EnvironmentOpenAL::DefaultId(DeviceType type) {
+ 			? ALC_CAPTURE_DEVICE_SPECIFIER
+ 			: ALC_ALL_DEVICES_SPECIFIER);
+ 
+-	return QString::fromUtf8(
+-		alcGetString(nullptr, (type == DeviceType::Capture)
++	const auto result = alcGetString(
++		nullptr,
++		(type == DeviceType::Capture)
+ 			? ALC_CAPTURE_DEFAULT_DEVICE_SPECIFIER
+-			: ALC_DEFAULT_ALL_DEVICES_SPECIFIER));
++			: ALC_DEFAULT_ALL_DEVICES_SPECIFIER);
++	return result ? QString::fromUtf8(result) : QString();
+ }
+ 
+ DeviceResolvedId EnvironmentOpenAL::DefaultResolvedId(DeviceType type) {
+@@ -97,6 +110,17 @@ DeviceResolvedId EnvironmentOpenAL::ResolveId(
+ 
+ DeviceInfo EnvironmentOpenAL::device(DeviceType type, const QString &id) {
+ 	Expects(type == DeviceType::Playback || type == DeviceType::Capture);
++#ifdef DESKTOP_APP_OHOS
++	if (type == DeviceType::Capture) {
++		return (id == kOHAudioCaptureId)
++			? DeviceInfo{
++				.id = kOHAudioCaptureId,
++				.name = u"OHAudio microphone"_q,
++				.type = DeviceType::Capture,
++			}
++			: DeviceInfo();
++	}
++#endif
+ 
+ 	auto result = DeviceInfo();
+ 	EnumerateDevices(type, [&](const char *device) {
+@@ -110,6 +134,17 @@ DeviceInfo EnvironmentOpenAL::device(DeviceType type, const QString &id) {
+ 
+ std::vector<DeviceInfo> EnvironmentOpenAL::devices(DeviceType type) {
+ 	Expects(type == DeviceType::Playback || type == DeviceType::Capture);
++#ifdef DESKTOP_APP_OHOS
++	if (type == DeviceType::Capture) {
++		return {
++			DeviceInfo{
++				.id = kOHAudioCaptureId,
++				.name = u"OHAudio microphone"_q,
++				.type = DeviceType::Capture,
++			},
++		};
++	}
++#endif
+ 
+ 	auto result = std::vector<DeviceInfo>();
+ 	EnumerateDevices(type, [&](const char *device) {
+@@ -146,6 +181,14 @@ void EnvironmentOpenAL::devicesRequested(DeviceType type) {
+ DeviceResolvedId EnvironmentOpenAL::threadSafeResolveId(
+ 		const DeviceResolvedId &lastResolvedId,
+ 		const QString &savedId) {
++#ifdef DESKTOP_APP_OHOS
++	if (lastResolvedId.type == DeviceType::Capture) {
++		return {
++			kOHAudioCaptureId,
++			DeviceType::Capture,
++		};
++	}
++#endif
+ 	const auto result = ResolveId(lastResolvedId.type, savedId);
+ 	if (result != lastResolvedId) {
+ 		crl::on_main(this, [=, type = lastResolvedId.type] {
+diff --git a/webrtc/details/webrtc_openal_adm.cpp b/webrtc/details/webrtc_openal_adm.cpp
+index 4962d89..ac7b7a6 100644
+--- a/webrtc/details/webrtc_openal_adm.cpp
++++ b/webrtc/details/webrtc_openal_adm.cpp
+@@ -6,6 +6,7 @@
+ //
+ #include "webrtc/details/webrtc_openal_adm.h"
+ 
++#include "base/debug_log.h"
+ #include "base/timer.h"
+ #include "base/invoke_queued.h"
+ #include "webrtc/webrtc_device_common.h"
+@@ -20,7 +21,9 @@
+ #include <rtc_base/thread.h>
+ #include <QtCore/QPointer>
+ #include <QtCore/QThread>
++#include <algorithm>
+ #include <cctype>
++#include <cstdlib>
+ 
+ #ifdef WEBRTC_WIN
+ #include "webrtc/platform/win/webrtc_loopback_adm_win.h"
+@@ -97,11 +100,16 @@ ALCGETINTEGER64VSOFT alcGetInteger64vSOFT/* = nullptr*/;
+ 
+ [[nodiscard]] bool Failed(ALCdevice *device) {
+ 	if (auto code = alcGetError(device); code != ALC_NO_ERROR) {
++		const auto description = reinterpret_cast<const char*>(
++			alcGetString(device, code));
+ 		RTC_LOG(LS_ERROR)
+ 			<< "OpenAL Error "
+ 			<< code
+ 			<< ": "
+-			<< (const char *)alcGetString(device, code);
++			<< description;
++		LOG((u"Audio Error: OpenAL error %1: %2"_q
++			).arg(code)
++			.arg(QString::fromUtf8(description ? description : "")));
+ 		return true;
+ 	}
+ 	return false;
+@@ -110,7 +118,9 @@ ALCGETINTEGER64VSOFT alcGetInteger64vSOFT/* = nullptr*/;
+ template <typename Callback>
+ void EnumerateDevices(ALCenum specifier, Callback &&callback) {
+ 	auto devices = alcGetString(nullptr, specifier);
+-	Assert(devices != nullptr);
++	if (!devices) {
++		return;
++	}
+ 	while (*devices != 0) {
+ 		callback(devices);
+ 		while (*devices != 0) {
+@@ -223,6 +233,8 @@ struct AudioDeviceOpenAL::Data {
+ 
+ 	QByteArray recordedSamples;
+ 	int emptyRecordingData = 0;
++	bool availableRecordingDataLogged = false;
++	bool recordedPeakLogged = false;
+ 	bool recording = false;
+ 
+ 	QByteArray playoutSamples;
+@@ -539,11 +551,26 @@ int32_t AudioDeviceOpenAL::RecordingDeviceName(
+ 		uint16_t index,
+ 		char name[webrtc::kAdmMaxDeviceNameSize],
+ 		char guid[webrtc::kAdmMaxGuidSize]) {
++#ifdef DESKTOP_APP_OHOS
++	if (index != 0) {
++		return -1;
++	}
++	SetStringToArray("OHAudio microphone", name,
++		webrtc::kAdmMaxDeviceNameSize);
++	SetStringToArray("ohaudio-default", guid,
++		webrtc::kAdmMaxGuidSize);
++	return 0;
++#else
+ 	return DeviceName(ALC_CAPTURE_DEVICE_SPECIFIER, index, name, guid);
++#endif
+ }
+ 
+ int16_t AudioDeviceOpenAL::RecordingDevices() {
++#ifdef DESKTOP_APP_OHOS
++	return 1;
++#else
+ 	return DevicesCount(ALC_CAPTURE_DEVICE_SPECIFIER);
++#endif
+ }
+ 
+ int32_t AudioDeviceOpenAL::SetRecordingDevice(uint16_t index) {
+@@ -585,9 +612,26 @@ int32_t AudioDeviceOpenAL::InitPlayout() {
+ }
+ 
+ void AudioDeviceOpenAL::openRecordingDevice() {
++#ifdef DESKTOP_APP_OHOS
++	if (_ohAudioCapturer || _recordingFailed) {
++		return;
++	}
++#else
+ 	if (_recordingDevice || _recordingFailed) {
+ 		return;
+ 	}
++#endif
++#ifdef DESKTOP_APP_OHOS
++	if (_loopbackOnly) {
++		_recordingFailed = true;
++		return;
++	}
++	_recordingChannels = kRecordingChannelsMono;
++	if (!openOHAudioCapture()) {
++		_recordingFailed = true;
++	}
++	return;
++#endif
+ 	auto lock = QMutexLocker(&_deviceResolvedIds->mutex);
+ 	const auto id = _deviceResolvedIds->capture;
+ 	lock.unlock();
+@@ -625,9 +669,15 @@ void AudioDeviceOpenAL::openRecordingDevice() {
+ 			<< "OpenAL Capture Device open failed, deviceID: '"
+ 			<< utf
+ 			<< "'";
++		LOG((u"Audio Error: OpenAL capture device open failed, id: %1"_q
++			).arg(QString::fromStdString(utf)));
+ 		_recordingFailed = true;
+ 		return;
+ 	}
++	LOG((u"Audio Info: OpenAL capture device opened, id: %1, channels: %2"_q
++		).arg(
++			QString::fromStdString(utf),
++			QString::number(_recordingChannels)));
+ 	if (_loopbackOnly) {
+ 		RTC_LOG(LS_WARNING)
+ 			<< "OpenAL Loopback Capture Device selected: '"
+@@ -673,6 +723,193 @@ void AudioDeviceOpenAL::openRecordingDevice() {
+ 	//	}, this);
+ }
+ 
++#ifdef DESKTOP_APP_OHOS
++bool AudioDeviceOpenAL::openOHAudioCapture() {
++	auto builder = static_cast<OH_AudioStreamBuilder *>(nullptr);
++	auto result = OH_AudioStreamBuilder_Create(
++		&builder,
++		AUDIOSTREAM_TYPE_CAPTURER);
++	if (result != AUDIOSTREAM_SUCCESS || !builder) {
++		LOG((u"Audio Error: OHAudio builder creation failed: %1"_q
++			).arg(int(result)));
++		return false;
++	}
++
++	const auto configure = [&](OH_AudioStream_Result value,
++			const char *name) {
++		if (value == AUDIOSTREAM_SUCCESS) {
++			return true;
++		}
++		LOG((u"Audio Error: OHAudio %1 failed: %2"_q
++			).arg(QString::fromUtf8(name)).arg(int(value)));
++		return false;
++	};
++	if (!configure(OH_AudioStreamBuilder_SetSamplingRate(
++			builder, kRecordingFrequency), "sampling rate")
++		|| !configure(OH_AudioStreamBuilder_SetChannelCount(
++			builder, kRecordingChannelsMono), "channel count")
++		|| !configure(OH_AudioStreamBuilder_SetSampleFormat(
++			builder, AUDIOSTREAM_SAMPLE_S16LE), "sample format")
++		|| !configure(OH_AudioStreamBuilder_SetEncodingType(
++			builder, AUDIOSTREAM_ENCODING_TYPE_RAW), "encoding type")
++		|| !configure(OH_AudioStreamBuilder_SetLatencyMode(
++			builder, AUDIOSTREAM_LATENCY_MODE_FAST), "latency mode")
++		|| !configure(OH_AudioStreamBuilder_SetCapturerInfo(
++			builder,
++			_playoutInitialized
++				? AUDIOSTREAM_SOURCE_TYPE_VOICE_COMMUNICATION
++				: AUDIOSTREAM_SOURCE_TYPE_MIC),
++			"source type")
++		|| !configure(OH_AudioStreamBuilder_SetCapturerReadDataCallback(
++			builder, &AudioDeviceOpenAL::onOHAudioReadData, this),
++			"read callback")
++		|| !configure(OH_AudioStreamBuilder_SetCapturerErrorCallback(
++			builder, &AudioDeviceOpenAL::onOHAudioError, this),
++			"error callback")) {
++		OH_AudioStreamBuilder_Destroy(builder);
++		return false;
++	}
++
++	result = OH_AudioStreamBuilder_GenerateCapturer(
++		builder,
++		&_ohAudioCapturer);
++	OH_AudioStreamBuilder_Destroy(builder);
++	if (result != AUDIOSTREAM_SUCCESS || !_ohAudioCapturer) {
++		LOG((u"Audio Error: OHAudio capturer creation failed: %1"_q
++			).arg(int(result)));
++		_ohAudioCapturer = nullptr;
++		return false;
++	}
++
++	{
++		std::lock_guard<std::mutex> lock(_ohAudioMutex);
++		_ohAudioSamples.clear();
++		_ohAudioCallbackCount = 0;
++	}
++	const auto source = _playoutInitialized
++		? u"VOICE_COMMUNICATION"_q
++		: u"MIC"_q;
++	LOG((u"Audio Info: OHAudio capturer opened, source: %1, rate: %2, "
++		"channels: %3, process frame: %4"_q
++		).arg(source)
++		.arg(kRecordingFrequency)
++		.arg(kRecordingChannelsMono)
++		.arg(kRecordingPart));
++	return true;
++}
++
++void AudioDeviceOpenAL::closeOHAudioCapture() {
++	if (_ohAudioCapturer) {
++		OH_AudioCapturer_Stop(_ohAudioCapturer);
++		OH_AudioCapturer_Release(_ohAudioCapturer);
++		_ohAudioCapturer = nullptr;
++	}
++	std::lock_guard<std::mutex> lock(_ohAudioMutex);
++	_ohAudioSamples.clear();
++}
++
++void AudioDeviceOpenAL::onOHAudioReadData(
++		OH_AudioCapturer *,
++		void *userData,
++		void *audioData,
++		int32_t audioDataSize) {
++	if (!userData || !audioData || audioDataSize <= 0) {
++		return;
++	}
++	auto that = static_cast<AudioDeviceOpenAL *>(userData);
++	const auto samples = audioDataSize / int(sizeof(int16_t));
++	const auto values = static_cast<const int16_t *>(audioData);
++	{
++		std::lock_guard<std::mutex> lock(that->_ohAudioMutex);
++		that->_ohAudioSamples.insert(
++			that->_ohAudioSamples.end(),
++			values,
++			values + samples);
++		const auto maxSamples = kRecordingFrequency;
++		if (that->_ohAudioSamples.size() > maxSamples) {
++			that->_ohAudioSamples.erase(
++				that->_ohAudioSamples.begin(),
++				that->_ohAudioSamples.begin()
++					+ (that->_ohAudioSamples.size() - maxSamples));
++		}
++		++that->_ohAudioCallbackCount;
++		if (that->_ohAudioCallbackCount == 1
++			|| !(that->_ohAudioCallbackCount % 100)) {
++			LOG((u"Audio Info: OHAudio capture callback %1, bytes: %2, queued samples: %3"_q
++				).arg(that->_ohAudioCallbackCount)
++				.arg(audioDataSize)
++				.arg(that->_ohAudioSamples.size()));
++		}
++	}
++}
++
++void AudioDeviceOpenAL::onOHAudioError(
++		OH_AudioCapturer *,
++		void *userData,
++		OH_AudioStream_Result error) {
++	if (userData) {
++		LOG((u"Audio Error: OHAudio capture error: %1"_q).arg(int(error)));
++	}
++}
++
++bool AudioDeviceOpenAL::processOHAudioRecordedPart(bool firstInCycle) {
++	Expects(_data != nullptr);
++
++	{
++		std::lock_guard<std::mutex> lock(_ohAudioMutex);
++		if (_ohAudioSamples.size() < kRecordingPart) {
++			if (firstInCycle) {
++				++_data->emptyRecordingData;
++				if (_data->emptyRecordingData == 1
++					|| _data->emptyRecordingData == kRestartAfterEmptyData) {
++					LOG((u"Audio Info: OHAudio capture has no available samples, checks: %1"_q
++						).arg(_data->emptyRecordingData));
++				}
++				if (_data->emptyRecordingData == kRestartAfterEmptyData) {
++					restartRecordingQueued();
++				}
++			}
++			return false;
++		}
++		if (_data->recordedSamples.size()
++			< kRecordingPart * int(sizeof(int16_t))) {
++			_data->recordedSamples.resize(
++				kRecordingPart * int(sizeof(int16_t)));
++		}
++		std::copy_n(
++			_ohAudioSamples.begin(),
++			kRecordingPart,
++			reinterpret_cast<int16_t *>(_data->recordedSamples.data()));
++		_ohAudioSamples.erase(
++			_ohAudioSamples.begin(),
++			_ohAudioSamples.begin() + kRecordingPart);
++	}
++
++	_data->emptyRecordingData = 0;
++	if (!_data->availableRecordingDataLogged) {
++		_data->availableRecordingDataLogged = true;
++		LOG((u"Audio Info: OHAudio capture samples available"_q));
++	}
++	if (!_data->recordedPeakLogged) {
++		_data->recordedPeakLogged = true;
++		const auto values = reinterpret_cast<const int16_t *>(
++			_data->recordedSamples.constData());
++		auto peak = 0;
++		for (auto i = 0; i != kRecordingPart; ++i) {
++			peak = std::max(peak, std::abs(int(values[i])));
++		}
++		LOG((u"Audio Info: OHAudio first captured PCM block, samples: %1, peak: %2"_q
++			).arg(kRecordingPart).arg(peak));
++	}
++	_audioDeviceBuffer.SetRecordedBuffer(
++		_data->recordedSamples.data(),
++		kRecordingPart);
++	_audioDeviceBuffer.SetVQEData(_playoutLatency, _recordingLatency);
++	_audioDeviceBuffer.DeliverRecordedData();
++	return true;
++}
++#endif
++
+ void AudioDeviceOpenAL::openPlayoutDevice() {
+ 	if (_playoutDevice || _playoutFailed) {
+ 		return;
+@@ -779,6 +1016,9 @@ void AudioDeviceOpenAL::processData() {
+ }
+ 
+ bool AudioDeviceOpenAL::processRecordedPart(bool firstInCycle) {
++#ifdef DESKTOP_APP_OHOS
++	return processOHAudioRecordedPart(firstInCycle);
++#else
+ 	auto samples = ALint();
+ 	alcGetIntegerv(_recordingDevice, ALC_CAPTURE_SAMPLES, 1, &samples);
+ 	if (Failed(_recordingDevice)) {
+@@ -788,6 +1028,12 @@ bool AudioDeviceOpenAL::processRecordedPart(bool firstInCycle) {
+ 	if (samples <= 0) {
+ 		if (firstInCycle) {
+ 			++_data->emptyRecordingData;
++			if (_data->emptyRecordingData == 1
++				|| _data->emptyRecordingData == kRestartAfterEmptyData) {
++				LOG((u"Audio Info: OpenAL capture has no available samples, "
++					"checks: %1"_q
++					).arg(_data->emptyRecordingData));
++			}
+ 			if (_data->emptyRecordingData == kRestartAfterEmptyData) {
+ 				if (_loopbackOnly) {
+ 					_rotateLoopbackCaptureDevice = true;
+@@ -800,6 +1046,11 @@ bool AudioDeviceOpenAL::processRecordedPart(bool firstInCycle) {
+ 		// Not enough data for 10ms.
+ 		return false;
+ 	}
++	if (!_data->availableRecordingDataLogged) {
++		_data->availableRecordingDataLogged = true;
++		LOG((u"Audio Info: OpenAL capture samples available: %1"_q
++			).arg(samples));
++	}
+ 
+ 	_recordingLatency = queryRecordingLatencyMs();
+ 	//RTC_LOG(LS_ERROR) << "RECORDING LATENCY: " << _recordingLatency << "ms";
+@@ -819,6 +1070,19 @@ bool AudioDeviceOpenAL::processRecordedPart(bool firstInCycle) {
+ 		restartRecordingQueued();
+ 		return false;
+ 	}
++	if (!_data->recordedPeakLogged) {
++		_data->recordedPeakLogged = true;
++		const auto values = reinterpret_cast<const int16_t*>(
++			_data->recordedSamples.constData());
++		const auto count = kRecordingPart * _recordingChannels;
++		auto peak = 0;
++		for (auto i = 0; i != count; ++i) {
++			peak = std::max(peak, std::abs(int(values[i])));
++		}
++		LOG((u"Audio Info: OpenAL first captured PCM block, "
++			"samples: %1, peak: %2"_q
++			).arg(count).arg(peak));
++	}
+ #ifdef WEBRTC_LINUX
+ 	if (_recordingLoopback
+ 		&& _recordingChannels == kRecordingChannelsStereo
+@@ -862,6 +1126,7 @@ bool AudioDeviceOpenAL::processRecordedPart(bool firstInCycle) {
+ 	_audioDeviceBuffer.SetVQEData(_playoutLatency, _recordingLatency);
+ 	_audioDeviceBuffer.DeliverRecordedData();
+ 	return true;
++#endif
+ }
+ 
+ void AudioDeviceOpenAL::processRecordingData() {
+@@ -1093,14 +1358,60 @@ void AudioDeviceOpenAL::startCaptureOnThread() {
+ 
+ 	sync([&] {
+ 		_data->recording = true;
++		_data->emptyRecordingData = 0;
++		_data->availableRecordingDataLogged = false;
++		_data->recordedPeakLogged = false;
+ 		if (_recordingFailed) {
++			LOG((u"Audio Error: OpenAL capture start skipped after "
++				"device failure."_q));
+ 			return;
+ 		}
++#ifdef DESKTOP_APP_OHOS
++		LOG((u"Audio Info: OHAudio capture start requested."_q));
++#else
++		LOG((u"Audio Info: OpenAL capture start requested."_q));
++#endif
++#ifdef DESKTOP_APP_OHOS
++		const auto result = OH_AudioCapturer_Start(_ohAudioCapturer);
++		if (result != AUDIOSTREAM_SUCCESS) {
++			LOG((u"Audio Error: OHAudio capture start failed: %1"_q
++				).arg(int(result)));
++			_recordingFailed = true;
++			return;
++		}
++		OH_AudioStream_State state = AUDIOSTREAM_STATE_INVALID;
++		const auto stateResult = OH_AudioCapturer_GetCurrentState(
++			_ohAudioCapturer,
++			&state);
++		int64_t framesRead = 0;
++		const auto framesResult = OH_AudioCapturer_GetFramesRead(
++			_ohAudioCapturer,
++			&framesRead);
++		uint32_t overflowCount = 0;
++		const auto overflowResult = OH_AudioCapturer_GetOverflowCount(
++			_ohAudioCapturer,
++			&overflowCount);
++		LOG((u"Audio Info: OHAudio capture state: %1, state result: %2, "
++			"frames: %3, frames result: %4, overflows: %5, overflow result: %6"_q
++			).arg(int(state))
++			.arg(int(stateResult))
++			.arg(framesRead)
++			.arg(int(framesResult))
++			.arg(overflowCount)
++			.arg(int(overflowResult)));
++	#else
+ 		alcCaptureStart(_recordingDevice);
+ 		if (Failed(_recordingDevice)) {
++			LOG((u"Audio Error: OpenAL capture start failed."_q));
+ 			_recordingFailed = true;
+ 			return;
+ 		}
++#endif
++#ifdef DESKTOP_APP_OHOS
++		LOG((u"Audio Info: OHAudio capture started."_q));
++#else
++		LOG((u"Audio Info: OpenAL capture started."_q));
++#endif
+ #ifdef WEBRTC_LINUX
+ 		if (_recordingLoopback) {
+ 			SetLoopbackCaptureActiveLinux(true);
+@@ -1137,6 +1448,11 @@ void AudioDeviceOpenAL::stopCaptureOnThread() {
+ 		if (_recordingDevice) {
+ 			alcCaptureStop(_recordingDevice);
+ 		}
++#ifdef DESKTOP_APP_OHOS
++		if (_ohAudioCapturer) {
++			OH_AudioCapturer_Stop(_ohAudioCapturer);
++		}
++#endif
+ 	});
+ }
+ 
+@@ -1313,6 +1629,10 @@ int AudioDeviceOpenAL::restartPlayout() {
+ }
+ 
+ void AudioDeviceOpenAL::closeRecordingDevice() {
++#ifdef DESKTOP_APP_OHOS
++	closeOHAudioCapture();
++	return;
++#endif
+ 	//if (_context) {
+ 	//	alcDestroyContext(_context);
+ 	//	_context = nullptr;
+diff --git a/webrtc/details/webrtc_openal_adm.h b/webrtc/details/webrtc_openal_adm.h
+index d68507b..ec1ce76 100644
+--- a/webrtc/details/webrtc_openal_adm.h
++++ b/webrtc/details/webrtc_openal_adm.h
+@@ -16,10 +16,17 @@
+ #include <al.h>
+ #include <alc.h>
+ #include <atomic>
++#include <deque>
++#include <mutex>
+ #include <vector>
+ 
+ #include <QtCore/QMutex>
+ 
++#ifdef DESKTOP_APP_OHOS
++#include <ohaudio/native_audiocapturer.h>
++#include <ohaudio/native_audiostreambuilder.h>
++#endif
++
+ namespace rtc {
+ class Thread;
+ } // namespace rtc
+@@ -152,6 +159,21 @@ private:
+ 	void openPlayoutDevice();
+ 	void closeRecordingDevice();
+ 
++#ifdef DESKTOP_APP_OHOS
++	bool openOHAudioCapture();
++	void closeOHAudioCapture();
++	bool processOHAudioRecordedPart(bool firstInCycle);
++	static void onOHAudioReadData(
++		OH_AudioCapturer *capturer,
++		void *userData,
++		void *audioData,
++		int32_t audioDataSize);
++	static void onOHAudioError(
++		OH_AudioCapturer *capturer,
++		void *userData,
++		OH_AudioStream_Result error);
++#endif
++
+ 	// NB! stopPlayingOnThread should be called before this,
+ 	// to clear the thread local context and event callback.
+ 	void closePlayoutDevice();
+@@ -209,6 +231,13 @@ private:
+ 	bool _recordingInitialized = false;
+ 	bool _recordingFailed = false;
+ 
++#ifdef DESKTOP_APP_OHOS
++	OH_AudioCapturer *_ohAudioCapturer = nullptr;
++	std::mutex _ohAudioMutex;
++	std::deque<int16_t> _ohAudioSamples;
++	uint64_t _ohAudioCallbackCount = 0;
++#endif
++
+ 	bool _speakerInitialized = false;
+ 	bool _microphoneInitialized = false;
+ 	bool _initialized = false;
 diff --git a/webrtc/platform/ohos/webrtc_environment_ohos.cpp b/webrtc/platform/ohos/webrtc_environment_ohos.cpp
 new file mode 100644
-index 0000000..a4c26ad
+index 0000000..734fffc
 --- /dev/null
 +++ b/webrtc/platform/ohos/webrtc_environment_ohos.cpp
-@@ -0,0 +1,74 @@
+@@ -0,0 +1,79 @@
 +// This file is part of Desktop App Toolkit,
 +// a set of libraries for developing nice desktop applications.
 +//
@@ -91,7 +716,8 @@ index 0000000..a4c26ad
 +namespace Webrtc::Platform {
 +
 +EnvironmentOhos::EnvironmentOhos(not_null<EnvironmentDelegate*> delegate)
-+: _cameraFallback(delegate) {
++: _audioFallback(delegate)
++, _cameraFallback(delegate) {
 +}
 +
 +EnvironmentOhos::~EnvironmentOhos() = default;
@@ -99,25 +725,25 @@ index 0000000..a4c26ad
 +QString EnvironmentOhos::defaultId(DeviceType type) {
 +	return (type == DeviceType::Camera)
 +		? _cameraFallback.defaultId(type)
-+		: QString();
++		: _audioFallback.defaultId(type);
 +}
 +
 +DeviceInfo EnvironmentOhos::device(DeviceType type, const QString &id) {
 +	return (type == DeviceType::Camera)
 +		? _cameraFallback.device(type, id)
-+		: DeviceInfo();
++		: _audioFallback.device(type, id);
 +}
 +
 +std::vector<DeviceInfo> EnvironmentOhos::devices(DeviceType type) {
 +	return (type == DeviceType::Camera)
 +		? _cameraFallback.devices(type)
-+		: std::vector<DeviceInfo>();
++		: _audioFallback.devices(type);
 +}
 +
 +bool EnvironmentOhos::refreshFullListOnChange(DeviceType type) {
 +	return (type == DeviceType::Camera)
 +		? _cameraFallback.refreshFullListOnChange(type)
-+		: false;
++		: _audioFallback.refreshFullListOnChange(type);
 +}
 +
 +bool EnvironmentOhos::desktopCaptureAllowed() const {
@@ -131,12 +757,16 @@ index 0000000..a4c26ad
 +void EnvironmentOhos::defaultIdRequested(DeviceType type) {
 +	if (type == DeviceType::Camera) {
 +		_cameraFallback.defaultIdRequested(type);
++	} else {
++		_audioFallback.defaultIdRequested(type);
 +	}
 +}
 +
 +void EnvironmentOhos::devicesRequested(DeviceType type) {
 +	if (type == DeviceType::Camera) {
 +		_cameraFallback.devicesRequested(type);
++	} else {
++		_audioFallback.devicesRequested(type);
 +	}
 +}
 +
@@ -145,7 +775,7 @@ index 0000000..a4c26ad
 +		const QString &savedId) {
 +	return (lastResolvedId.type == DeviceType::Camera)
 +		? _cameraFallback.threadSafeResolveId(lastResolvedId, savedId)
-+		: lastResolvedId;
++		: _audioFallback.threadSafeResolveId(lastResolvedId, savedId);
 +}
 +
 +std::unique_ptr<Environment> CreateEnvironment(
@@ -156,10 +786,10 @@ index 0000000..a4c26ad
 +} // namespace Webrtc::Platform
 diff --git a/webrtc/platform/ohos/webrtc_environment_ohos.h b/webrtc/platform/ohos/webrtc_environment_ohos.h
 new file mode 100644
-index 0000000..19f39ea
+index 0000000..d2ca9ab
 --- /dev/null
 +++ b/webrtc/platform/ohos/webrtc_environment_ohos.h
-@@ -0,0 +1,41 @@
+@@ -0,0 +1,43 @@
 +// This file is part of Desktop App Toolkit,
 +// a set of libraries for developing nice desktop applications.
 +//
@@ -170,6 +800,7 @@ index 0000000..19f39ea
 +
 +#include "webrtc/platform/webrtc_platform_environment.h"
 +
++#include "webrtc/details/webrtc_environment_openal.h"
 +#include "webrtc/details/webrtc_environment_video_capture.h"
 +
 +namespace Webrtc::Platform {
@@ -196,69 +827,32 @@ index 0000000..19f39ea
 +		const QString &savedId) override;
 +
 +private:
++	details::EnvironmentOpenAL _audioFallback;
 +	details::EnvironmentVideoCapture _cameraFallback;
 +
 +};
 +
 +} // namespace Webrtc::Platform
 diff --git a/webrtc/webrtc_create_adm.cpp b/webrtc/webrtc_create_adm.cpp
-index 8a087fb..55d70f3 100644
+index 8a087fb..8b644cb 100644
 --- a/webrtc/webrtc_create_adm.cpp
 +++ b/webrtc/webrtc_create_adm.cpp
-@@ -6,7 +6,9 @@
+@@ -6,6 +6,7 @@
  //
  #include "webrtc/webrtc_create_adm.h"
  
-+#ifndef DESKTOP_APP_OHOS
++#include "base/debug_log.h"
  #include "webrtc/details/webrtc_openal_adm.h"
-+#endif // DESKTOP_APP_OHOS
  
  #include <api/make_ref_counted.h>
- #include <modules/audio_device/include/audio_device_factory.h>
-@@ -24,12 +26,16 @@ namespace Webrtc {
- rtc::scoped_refptr<webrtc::AudioDeviceModule> CreateAudioDeviceModule(
- 		webrtc::TaskQueueFactory *factory,
+@@ -26,8 +27,10 @@ rtc::scoped_refptr<webrtc::AudioDeviceModule> CreateAudioDeviceModule(
  		Fn<void(Fn<void(DeviceResolvedId)>)> saveSetDeviceIdCallback) {
-+#ifdef DESKTOP_APP_OHOS
-+	return nullptr;
-+#else // DESKTOP_APP_OHOS
  	auto result = rtc::make_ref_counted<details::AudioDeviceOpenAL>(factory);
  	if (!result || result->Init() != 0) {
++		LOG(("Audio Error: OpenAL WebRTC ADM initialization failed."));
  		return nullptr;
  	}
++	LOG(("Audio Info: OpenAL WebRTC ADM initialized."));
  	saveSetDeviceIdCallback(result->setDeviceIdCallback());
  	return result;
-+#endif // DESKTOP_APP_OHOS
  }
- 
- auto AudioDeviceModuleCreator(
-diff --git a/webrtc/webrtc_environment.cpp b/webrtc/webrtc_environment.cpp
-index a1cd3d9..b71ea51 100644
---- a/webrtc/webrtc_environment.cpp
-+++ b/webrtc/webrtc_environment.cpp
-@@ -8,7 +8,9 @@
- 
- #include "base/debug_log.h"
- #include "webrtc/platform/webrtc_platform_environment.h"
-+#ifndef DESKTOP_APP_OHOS
- #include "webrtc/details/webrtc_environment_openal.h"
-+#endif // DESKTOP_APP_OHOS
- #include "webrtc/details/webrtc_environment_video_capture.h"
- 
- #ifdef WEBRTC_MAC
-@@ -186,8 +188,12 @@ void Environment::refreshRecordAvailability() {
- 	const auto strong = static_cast<base::has_weak_ptr*>(this);
- 	const auto weak = base::make_weak(strong);
- 	crl::async([weak] {
-+#ifdef DESKTOP_APP_OHOS
-+		const auto audio = QString();
-+#else // DESKTOP_APP_OHOS
- 		const auto type = DeviceType::Capture;
- 		const auto audio = details::EnvironmentOpenAL::DefaultId(type);
-+#endif // DESKTOP_APP_OHOS
- #ifdef WEBRTC_MAC
- 		const auto vtype = DeviceType::Camera;
- 		const auto video = Platform::EnvironmentMac::DefaultId(vtype);
--- 
-2.55.0
-

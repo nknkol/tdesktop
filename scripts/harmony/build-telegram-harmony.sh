@@ -14,7 +14,8 @@ SIGN="${SIGN:-1}"
 STRIP_MODE="${STRIP_MODE:-all}"
 REMOVE_RPATH="${REMOVE_RPATH:-1}"
 ALLOW_BREW_RUNTIME_DEPS="${ALLOW_BREW_RUNTIME_DEPS:-0}"
-export PATH="$HOST_TOOLS_ROOT/bin:$PATH"
+source "$SCRIPT_DIR/host-tools-harmony.sh"
+harmony_host_tools_init "$HOST_TOOLS_ROOT"
 
 if [[ -n "${HARMONY_BUILD_DIR:-}" ]]; then
 	LIBS_DIR="$HARMONY_BUILD_DIR/entry/libs/arm64-v8a"

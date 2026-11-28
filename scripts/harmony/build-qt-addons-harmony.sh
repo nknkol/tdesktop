@@ -10,7 +10,10 @@ QT_HOST_DIR="${QT_HOST_DIR:-"$BUILD_ROOT/build-qt-host"}"
 OHOS_SDK_ROOT="${OHOS_SDK_ROOT:-"/storage/Users/currentUser/.harmonybrew/opt/ohos-sdk"}"
 BUILD_JOBS="${BUILD_JOBS:-$(nproc 2>/dev/null || echo 4)}"
 CLEAN="${CLEAN:-0}"
-export PATH="$HOST_TOOLS_ROOT/bin:$PATH"
+LLVM_OBJCOPY="${LLVM_OBJCOPY:-"$OHOS_SDK_ROOT/native/llvm/bin/llvm-objcopy"}"
+SIGN_TOOL="${SIGN_TOOL:-"$(command -v binary-sign-tool-fix 2>/dev/null || true)"}"
+source "$SCRIPT_DIR/host-tools-harmony.sh"
+harmony_host_tools_init "$HOST_TOOLS_ROOT"
 
 QT_SRC_ROOT="${QT_SRC_ROOT:-"$ROOT_DIR/third_party/qt"}"
 QTSVG_SRC="${QTSVG_SRC:-"$QT_SRC_ROOT/qtsvg"}"
@@ -20,6 +23,9 @@ QTIMAGEFORMATS_BUILD="${QTIMAGEFORMATS_BUILD:-"$BUILD_ROOT/build-qtimageformats-
 
 log() { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
+
+source "$SCRIPT_DIR/build-options-harmony.sh"
+setup_harmony_build_options Release
 
 require_file() {
 	if [[ ! -f "$1" ]]; then
@@ -31,6 +37,32 @@ require_dir() {
 	if [[ ! -d "$1" ]]; then
 		die "missing directory: $1"
 	fi
+}
+
+sign_qt_addon_elfs() {
+	require_file "$LLVM_OBJCOPY"
+	require_file "$SIGN_TOOL"
+	local relative
+	local path
+	local signed
+	for relative in \
+		lib/libQt6Svg.so \
+		lib/libQt6SvgWidgets.so \
+		plugins/iconengines/libqsvgicon.so \
+		plugins/imageformats/libqsvg.so \
+		plugins/imageformats/libqicns.so \
+		plugins/imageformats/libqtga.so \
+		plugins/imageformats/libqtiff.so \
+		plugins/imageformats/libqwbmp.so \
+		plugins/imageformats/libqwebp.so
+	do
+		path="$QT_DIR/$relative"
+		require_file "$path"
+		"$LLVM_OBJCOPY" --remove-section .codesign "$path" "$path"
+		signed="$path.codesign"
+		"$SIGN_TOOL" sign -selfSign 1 -inFile "$path" -outFile "$signed"
+		mv -f "$signed" "$path"
+	done
 }
 
 ensure_cmake_source_matches() {
@@ -57,16 +89,20 @@ configure_and_install() {
 		rm -rf "$build"
 	fi
 	ensure_cmake_source_matches "$build" "$source"
-	log "configure $name"
+	log "configure $name ($HARMONY_BUILD_OPTIONS_SIGNATURE)"
 	"$QT_DIR/bin/qt-cmake" -S "$source" -B "$build" -G Ninja \
+		-DCMAKE_MAKE_PROGRAM="$HARMONY_NINJA" \
 		-DQT_HOST_PATH="$QT_HOST_DIR" \
 		-DOHOS_SDK_ROOT="$OHOS_SDK_ROOT" \
-		-DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
+		"${CMAKE_OPTIMIZATION_ARGS[@]}" \
 		-DQT_BUILD_TESTS=OFF \
 		-DQT_BUILD_EXAMPLES=OFF \
 		-DQT_GENERATE_SBOM=OFF
 	log "build/install $name"
 	cmake --build "$build" --target install --parallel "$BUILD_JOBS"
+	printf '%s\n' "$HARMONY_BUILD_OPTIONS_SIGNATURE" \
+		> "$build/.harmony-build-options"
 }
 
 verify_qt_addons() {
@@ -86,6 +122,7 @@ verify_qt_addons() {
 
 qt_addons_ready() {
 	local path
+	local build
 	for path in \
 		lib/libQt6Svg.so \
 		plugins/iconengines/libqsvgicon.so \
@@ -93,6 +130,11 @@ qt_addons_ready() {
 		plugins/imageformats/libqwebp.so
 	do
 		[[ -f "$QT_DIR/$path" ]] || return 1
+	done
+	for build in "$QTSVG_BUILD" "$QTIMAGEFORMATS_BUILD"; do
+		[[ -f "$build/.harmony-build-options" ]] || return 1
+		[[ "$(cat "$build/.harmony-build-options")" \
+			== "$HARMONY_BUILD_OPTIONS_SIGNATURE" ]] || return 1
 	done
 	[[ -f "$QTIMAGEFORMATS_BUILD/config.summary" ]] || return 1
 	grep -q 'WEBP .* yes' "$QTIMAGEFORMATS_BUILD/config.summary"
@@ -102,12 +144,14 @@ main() {
 	require_file "$QT_DIR/bin/qt-cmake"
 	require_dir "$QT_HOST_DIR"
 	if [[ "$CLEAN" != 1 ]] && qt_addons_ready; then
+		sign_qt_addon_elfs
 		log "Qt addons already ready in $QT_DIR"
 		return 0
 	fi
 	configure_and_install "$QTSVG_SRC" "$QTSVG_BUILD" qtsvg
 	configure_and_install "$QTIMAGEFORMATS_SRC" "$QTIMAGEFORMATS_BUILD" qtimageformats
 	verify_qt_addons
+	sign_qt_addon_elfs
 	log "Qt addons ready in $QT_DIR"
 }
 

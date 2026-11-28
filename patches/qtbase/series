@@ -1,2 +1,7 @@
 0001-ohos-host-build-disable-missing-pthread-cancel-apis.patch
 0002-ohos-configurable-hap-output-directory.patch
+0004-ohos-window-geometry-and-close-visibility.patch
+0005-ohos-content-node-window-id.patch
+0006-ohos-drag-drop-and-clipboard.patch
+0007-ohos-avoid-duplicate-exposes-on-restore.patch
+0008-ohos-re-expose-windows-on-foreground.patch

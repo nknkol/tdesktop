@@ -1,0 +1,41 @@
+diff --git a/src/plugins/platforms/ohos/qohosplatformnativeinterface.cpp b/src/plugins/platforms/ohos/qohosplatformnativeinterface.cpp
+index a6ddfa45d55..90969e749fd 100644
+--- a/src/plugins/platforms/ohos/qohosplatformnativeinterface.cpp
++++ b/src/plugins/platforms/ohos/qohosplatformnativeinterface.cpp
+@@ -5,6 +5,7 @@
+ #include "qohosplatformclipboard.h"
+ #include "qohosplatformintegration.h"
+ #include "qohosplatformwindow.h"
++#include "qohosplatformwindowidstruct_hack_p.h"
+ 
+ #if QT_CONFIG(vulkan)
+ #include "render/qohossurface.h"
+@@ -16,6 +17,19 @@
+ 
+ QT_BEGIN_NAMESPACE
+ 
++namespace {
++
++WId qohosContentNodeToWindowId(::ArkUI_NodeHandle content)
++{
++    if (!content)
++        return 0;
++    auto *windowIdStruct = new QtOhos::WindowIdStruct{};
++    windowIdStruct->content = content;
++    return reinterpret_cast<WId>(windowIdStruct);
++}
++
++} // namespace
++
+ void *QOhosPlatformNativeInterface::nativeResourceForWindow(const QByteArray &resource, QWindow *window)
+ {
+ #if QT_CONFIG(vulkan)
+@@ -62,6 +76,8 @@ QFunctionPointer QOhosPlatformNativeInterface::platformFunction(const QByteArray
+             &QOhosPlatformClipboard::setInAppOnlyPasteboardShareOption);
+     } else if (functionName == "setSurfaceConsumer") {
+         return reinterpret_cast<QFunctionPointer>(&QOhosPlatformWindow::setSurfaceConsumer);
++    } else if (functionName == "ohos.contentNodeToWindowId") {
++        return reinterpret_cast<QFunctionPointer>(&qohosContentNodeToWindowId);
+     }
+ 
+     return QPlatformNativeInterface::platformFunction(functionName);

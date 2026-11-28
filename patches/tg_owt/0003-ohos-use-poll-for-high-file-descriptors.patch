@@ -1,0 +1,24 @@
+diff --git a/src/rtc_base/physical_socket_server.h b/src/rtc_base/physical_socket_server.h
+index 2af563a3..2490db7c 100644
+--- a/src/rtc_base/physical_socket_server.h
++++ b/src/rtc_base/physical_socket_server.h
+@@ -23,7 +23,7 @@
+ #include <sys/epoll.h>
+ 
+ #define WEBRTC_USE_EPOLL 1
+-#elif defined(WEBRTC_FUCHSIA)
+-// Fuchsia implements select and poll but not epoll, and testing shows that poll
+-// is faster than select.
++#elif defined(WEBRTC_FUCHSIA) || defined(__OHOS__)
++// Fuchsia and OHOS implement select and poll but not epoll, and testing shows
++// that poll is faster than select.
+ #include <poll.h>
+@@ -31,7 +31,7 @@
+ #define WEBRTC_USE_POLL 1
+ #else
+ // On other POSIX systems, use select by default.
+-#endif  // WEBRTC_LINUX, WEBRTC_FUCHSIA
++#endif  // WEBRTC_LINUX, WEBRTC_FUCHSIA, __OHOS__
+ #endif  // WEBRTC_POSIX
+ 
+ #include <array>

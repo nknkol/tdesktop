@@ -30,6 +30,12 @@ source_for_module() {
 	opus)
 		printf '%s\n' "${OPUS_SRC:-"$DEPS_SRC_ROOT/opus"}"
 		;;
+	openal-soft)
+		printf '%s\n' "${OPENAL_SRC:-"$DEPS_SRC_ROOT/openal-soft"}"
+		;;
+	openssl)
+		printf '%s\n' "${OPENSSL_SRC:-"$DEPS_SRC_ROOT/openssl"}"
+		;;
 	tde2e)
 		printf '%s\n' "${TDE2E_SRC:-"$DEPS_SRC_ROOT/tde2e"}"
 		;;
@@ -40,6 +46,45 @@ source_for_module() {
 		die "unsupported dependency module: $module"
 		;;
 	esac
+}
+
+patch_with_added_files_applied() {
+	local source="$1"
+	local patch="$2"
+	local path
+	local expected
+	local actual
+	local found=0
+	local -a excludes=()
+	while IFS=$'\t' read -r path expected; do
+		found=1
+		if [[ ! -f "$source/$path" ]]; then
+			return 1
+		fi
+		actual="$(git -C "$source" hash-object "$path")"
+		if [[ "$actual" != "$expected"* ]]; then
+			return 1
+		fi
+		excludes+=("--exclude=$path")
+	done < <(awk '
+		/^diff --git / {
+			path = $4
+			sub(/^b\//, "", path)
+		}
+		/^index 0000000\.\./ {
+			hash = $2
+			sub(/^0000000\.\./, "", hash)
+			print path "\t" hash
+		}
+	' "$patch")
+	if [[ "$found" != 1 ]]; then
+		return 1
+	fi
+	git -C "$source" apply \
+		--reverse \
+		--check \
+		"${excludes[@]}" \
+		"$patch" >/dev/null 2>&1
 }
 
 apply_patch_file() {
@@ -53,6 +98,8 @@ apply_patch_file() {
 		log "apply $module/${patch##*/}"
 		git -C "$source" apply "$patch"
 	elif git -C "$source" apply --reverse --check "$patch" >/dev/null 2>&1; then
+		log "skip already applied $module/${patch##*/}"
+	elif patch_with_added_files_applied "$source" "$patch"; then
 		log "skip already applied $module/${patch##*/}"
 	else
 		die "cannot apply $patch"
@@ -85,6 +132,8 @@ main() {
 	else
 		apply_module_series ada
 		apply_module_series opus
+		apply_module_series openal-soft
+		apply_module_series openssl
 		apply_module_series tde2e
 		apply_module_series tg_owt
 	fi
